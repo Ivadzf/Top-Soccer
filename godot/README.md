@@ -68,15 +68,20 @@ No repositório `Ivadzf/Top-Soccer` este projeto mora na pasta `godot/`
   e cartões; **pré-jogo** com escalações/DEF-MEI-ATA/energia/
   desfalques dos dois times e **pós-jogo** com gols, cartões, posse
   e chutes derivados da simulação
-- **Visual reformulado (Lote 4.5)**, no espírito dos managers das
-  fotos do Davi com arte 100% própria: azul-marinho profundo, fundo
+- **Visual reformulado (Lote 4.5 + polimento 0.6.1 do feedback do
+  Davi no celular)**, no espírito dos managers das fotos dele com
+  arte 100% própria: azul-marinho profundo e dessaturado, fundo
   decorativo desenhado em código (faixas diagonais + círculo de
-  campo), **hub da carreira em cartões** (próximo jogo, gestão com
-  energia e DEF/MEI/ATA, calendário, mercado, notícias/eventos,
-  elenco), cabeçalho com clube/semana/orçamento/moral, botões verdes
-  de ação, tabelas com faixas claras alternadas e cabeçalho escuro,
-  ícones desenhados em código (bola, calendário, mercado, notícias,
-  gestão, troféu, energia...)
+  campo), **hub em duas faixas esquerda→direita** (Próximo jogo |
+  Gestão | Treinamento, depois Calendário | Mercado | Notícias |
+  Elenco) cabendo na tela larga sem rolagem longa; hierarquia clara
+  ("Jogar rodada" é o único verde chamativo, amarelo = alerta, azul
+  = navegação), selos de notificação (propostas/desfalques), lesão
+  em aviso próprio, barra do topo com posição em pílula, forma
+  recente V/E/D e moral com ícone, comparação DEF/MEI/ATA em barras
+  lado a lado com seta de vantagem, contagem regressiva da janela
+  de transferências, atalhos Tabela/Resultados/Artilharia com
+  ícones desenhados, tabelas com faixas claras e cabeçalho escuro
 - Save JSON em `user://saves/` com escrita segura (`.tmp` → `.bak` →
   definitivo, fallback p/ backup) e registro de eventos desde o dia 1;
   formato v5 (saves v1–v4 migram na leitura: escalação padrão dos

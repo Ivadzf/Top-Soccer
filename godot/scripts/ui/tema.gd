@@ -1,31 +1,34 @@
 class_name Tema
 extends RefCounted
 
-# Tema visual próprio do Top Soccer (reformulado no Lote 4.5, no
-# espírito dos managers clássicos que o Davi mostrou nas fotos, com
-# arte 100% nossa): azul-marinho profundo, cartões azuis, verde vivo
-# de ação, tabelas com faixas claras e cabeçalho escuro, ícones
-# desenhados em código e toques grandes p/ celular.
+# Tema visual próprio do Top Soccer (Lote 4.5 + polimento 0.6.1 a
+# partir do feedback do Davi no celular, no espírito dos managers
+# clássicos das fotos, com arte 100% nossa): azul-marinho profundo e
+# dessaturado, cartões azuis harmoniosos, verde contido reservado à
+# ação principal, amarelo só p/ alerta, azul p/ navegação, tabelas
+# com faixas claras e cabeçalho escuro, ícones desenhados em código.
 
-const FUNDO := Color("06182e")
-const FUNDO_2 := Color("0b2a4d")
-const CARTAO := Color("0f2f52")
-const CARTAO_CLARO := Color("17406b")
-const BORDA := Color("2c5a8a")
-const TEXTO := Color("f4f8fd")
-const TEXTO_SUAVE := Color("b3c8de")
-const ACENTO := Color("2fbf5a")
-const ACENTO_CLARO := Color("57e389")
-const ACENTO_TEXTO := Color("06281a")
-const PERIGO := Color("e05252")
-const OURO := Color("f5c542")
+const FUNDO := Color("0a1624")
+const FUNDO_2 := Color("122740")
+const CARTAO := Color("152e47")
+const CARTAO_CLARO := Color("1d3d5c")
+const BORDA := Color("33526f")
+const TEXTO := Color("edf2f7")
+const TEXTO_SUAVE := Color("a7bccd")
+const ACENTO := Color("2e9e57")
+const ACENTO_CLARO := Color("74bd8d")
+const ACENTO_TEXTO := Color("0b2416")
+const PERIGO := Color("c95454")
+const OURO := Color("d3a13e")
+const ALERTA := Color("d3a13e")
+const NAVEGACAO := Color("2c4f73")
 # tabelas: faixas claras com texto escuro, cabeçalho azul-marinho
 const FAIXA_CLARA := Color("eef3f9")
 const FAIXA_CLARA_2 := Color("d9e5f2")
-const FAIXA_DESTAQUE := Color("cdeeda")
+const FAIXA_DESTAQUE := Color("d3e6da")
 const TEXTO_ESCURO := Color("10233c")
 const TEXTO_ESCURO_SUAVE := Color("47617f")
-const CABECALHO_TABELA := Color("0a2440")
+const CABECALHO_TABELA := Color("0e2238")
 
 
 static func estilo_caixa(cor: Color, raio: int = 14, cor_borda: Color = BORDA,
@@ -43,34 +46,44 @@ static func estilo_caixa(cor: Color, raio: int = 14, cor_borda: Color = BORDA,
 	s.border_width_bottom = largura_borda
 	s.content_margin_left = 16
 	s.content_margin_right = 16
-	s.content_margin_top = 12
-	s.content_margin_bottom = 12
+	s.content_margin_top = 10
+	s.content_margin_bottom = 10
 	s.shadow_color = Color(0, 0, 0, 0.35)
 	s.shadow_size = 4
 	s.shadow_offset = Vector2(0, 2)
 	return s
 
 
-static func botao(texto: String, primario: bool = false, perigo: bool = false) -> Button:
+## Botão por função (feedback do Davi): verde só p/ ação principal,
+## azul/contorno p/ navegação secundária, amarelo contorno p/ alerta.
+static func botao(texto: String, primario: bool = false, perigo: bool = false,
+		alerta: bool = false) -> Button:
 	var b := Button.new()
 	b.text = texto
 	b.custom_minimum_size = Vector2(0, 56)
 	b.add_theme_font_size_override("font_size", 19)
 	b.focus_mode = Control.FOCUS_NONE
-	var cor_fundo := CARTAO_CLARO
+	var cor_fundo := NAVEGACAO.darkened(0.18)
 	var cor_texto := TEXTO
+	var cor_borda := BORDA.lightened(0.12)
 	if primario:
 		cor_fundo = ACENTO
 		cor_texto = Color.WHITE
+		cor_borda = ACENTO.darkened(0.15)
 	elif perigo:
-		cor_fundo = Color("4a1d24")
-		cor_texto = Color("ffb3b3")
-	b.add_theme_stylebox_override("normal", estilo_caixa(cor_fundo, 14,
-		ACENTO if primario else BORDA))
-	b.add_theme_stylebox_override("hover", estilo_caixa(cor_fundo.lightened(0.08), 14,
-		ACENTO if primario else BORDA))
+		cor_fundo = Color("42262b")
+		cor_texto = Color("e8b4b4")
+		cor_borda = PERIGO.darkened(0.25)
+	elif alerta:
+		cor_fundo = Color("3d3420")
+		cor_texto = Color("f0d9a0")
+		cor_borda = ALERTA
+	b.add_theme_stylebox_override("normal", estilo_caixa(cor_fundo, 14, cor_borda,
+		2 if alerta else 1))
+	b.add_theme_stylebox_override("hover", estilo_caixa(cor_fundo.lightened(0.07), 14,
+		cor_borda, 2 if alerta else 1))
 	b.add_theme_stylebox_override("pressed", estilo_caixa(cor_fundo.darkened(0.12), 14,
-		ACENTO if primario else BORDA))
+		cor_borda, 2 if alerta else 1))
 	b.add_theme_color_override("font_color", cor_texto)
 	b.add_theme_color_override("font_hover_color", cor_texto)
 	b.add_theme_color_override("font_pressed_color", cor_texto)
@@ -138,16 +151,105 @@ static func selo(texto: String, cor_fundo: Color, cor_texto: Color = ACENTO_TEXT
 	return p
 
 
+
+## Pílula de informação (posição na liga, contagem da janela etc.).
+static func pilula(texto: String, cor_fundo: Color = NAVEGACAO,
+		cor_texto: Color = TEXTO, tamanho: int = 15) -> PanelContainer:
+	var p := PanelContainer.new()
+	var estilo := estilo_caixa(cor_fundo, 999, cor_fundo.lightened(0.18))
+	estilo.content_margin_left = 12
+	estilo.content_margin_right = 12
+	estilo.content_margin_top = 4
+	estilo.content_margin_bottom = 4
+	estilo.shadow_size = 0
+	p.add_theme_stylebox_override("panel", estilo)
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var l := rotulo(texto, tamanho, cor_texto, true)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	p.add_child(l)
+	return p
+
+
+## Selo de notificação: bolinha com número (propostas, desfalques).
+static func selo_notificacao(texto: String, cor: Color = PERIGO) -> PanelContainer:
+	var p := pilula(texto, cor, Color.WHITE, 14)
+	p.custom_minimum_size = Vector2(30, 30)
+	return p
+
+
+## Pílula de forma recente: V verde contido, E cinza-azulado, D vermelho.
+static func pilula_forma(letra: String) -> PanelContainer:
+	var cor := Color("5b7186")
+	if letra == "V":
+		cor = ACENTO.darkened(0.08)
+	elif letra == "D":
+		cor = PERIGO.darkened(0.12)
+	var p := pilula(letra, cor, Color.WHITE, 14)
+	p.custom_minimum_size = Vector2(30, 30)
+	return p
+
+
+## Botão de navegação com ícone desenhado + texto (atalhos do hub).
+static func botao_icone(icone: String, texto: String) -> Button:
+	var b := botao("")
+	b.custom_minimum_size = Vector2(0, 52)
+	var linha := HBoxContainer.new()
+	linha.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	linha.alignment = BoxContainer.ALIGNMENT_CENTER
+	linha.add_theme_constant_override("separation", 7)
+	linha.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	linha.add_child(Icone.new(icone, 24, TEXTO_SUAVE))
+	var l := rotulo(texto, 16, TEXTO, true)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	linha.add_child(l)
+	b.add_child(linha)
+	return b
+
+
+## Barra dupla de comparação por setor: meu valor cresce p/ a
+## esquerda a partir do centro, o do adversário p/ a direita.
+class BarraComparacao:
+	extends Control
+	var meu: float
+	var dele: float
+
+	func _init(meu_valor: float, valor_dele: float) -> void:
+		meu = meu_valor
+		dele = valor_dele
+		custom_minimum_size = Vector2(120, 16)
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var centro := size.x / 2.0
+		var altura := minf(size.y, 14.0)
+		var y := (size.y - altura) / 2.0
+		# trilho
+		draw_rect(Rect2(4, y, size.x - 8, altura), Color(0, 0, 0, 0.32))
+		# escala: GER 40..100 ocupa metade da barra
+		var frac_meu := clampf((meu - 40.0) / 60.0, 0.04, 1.0)
+		var frac_dele := clampf((dele - 40.0) / 60.0, 0.04, 1.0)
+		# cor fixa por lado (meu verde contido, dele ardósia); quem leva
+		# vantagem é a setinha ao lado, não a barra gritando vermelho
+		var cor_meu := Tema.ACENTO_CLARO
+		var cor_dele := Color("7d94ab")
+		draw_rect(Rect2(centro - (centro - 4.0) * frac_meu, y,
+			(centro - 4.0) * frac_meu, altura), cor_meu)
+		draw_rect(Rect2(centro, y, (centro - 4.0) * frac_dele, altura), cor_dele)
+		draw_line(Vector2(centro, y - 2), Vector2(centro, y + altura + 2),
+			Color(1, 1, 1, 0.55), 2.0)
+
 static func cor_posicao(posicao: String) -> Color:
 	match posicao:
 		"GL":
-			return Color("f5c542")
+			return Color("d3a13e")
 		"LD", "LE", "ZG":
-			return Color("6cb4e4")
+			return Color("7ba7c9")
 		"VL", "MO":
-			return Color("57e389")
+			return Color("74bd8d")
 		_:
-			return Color("f08a4b")
+			return Color("c98a5e")
 
 
 static func iniciais_clube(nome: String) -> String:
@@ -164,6 +266,33 @@ static func cor_energia(energia: int) -> Color:
 	if energia >= 45:
 		return OURO
 	return PERIGO
+
+
+## Barra de progresso 0–100 numa cor dada (treino, calendário...).
+static func barra_progresso(pct: int, cor: Color, altura: float = 12.0) -> ProgressBar:
+	var barra := ProgressBar.new()
+	barra.min_value = 0
+	barra.max_value = 100
+	barra.value = clampi(pct, 0, 100)
+	barra.show_percentage = false
+	barra.custom_minimum_size = Vector2(0, altura)
+	barra.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	barra.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var fundo := estilo_caixa(Color(0, 0, 0, 0.35), 6, Color(0, 0, 0, 0.2))
+	fundo.shadow_size = 0
+	fundo.content_margin_left = 0
+	fundo.content_margin_right = 0
+	fundo.content_margin_top = 0
+	fundo.content_margin_bottom = 0
+	barra.add_theme_stylebox_override("background", fundo)
+	var preenchimento := estilo_caixa(cor, 6, cor.darkened(0.15))
+	preenchimento.shadow_size = 0
+	preenchimento.content_margin_left = 0
+	preenchimento.content_margin_right = 0
+	preenchimento.content_margin_top = 0
+	preenchimento.content_margin_bottom = 0
+	barra.add_theme_stylebox_override("fill", preenchimento)
+	return barra
 
 
 ## Barra de energia 0–100 com rótulo opcional à direita.
@@ -306,7 +435,7 @@ class Icone:
 					Vector2(r * 0.7, r * 0.3)), cor)
 				var campo := Rect2(rect.position + Vector2(r * 0.18, r * 0.42),
 					Vector2(r * 1.24, r * 1.35))
-				draw_rect(campo, Color("1e6b34"))
+				draw_rect(campo, Color("2c5c3a"))
 				draw_rect(campo, Color.WHITE, false, 1.8)
 				draw_arc(campo.get_center(), r * 0.3, 0, TAU, 28, Color.WHITE, 1.8)
 				draw_circle(campo.get_center(), 2.2, Color.WHITE)
@@ -348,6 +477,42 @@ class Icone:
 					draw_line(Vector2(rect.position.x + r * 0.18, y),
 						Vector2(rect.end.x - r * 0.18, y), Color("47617f"), 2.5)
 				draw_rect(rect, cor.darkened(0.2), false, 2.0)
+			"resultados":
+				for i in 3:
+					var y := c.y + (float(i) - 1.0) * r * 0.62
+					draw_circle(Vector2(c.x - r * 0.72, y), r * 0.16, cor)
+					draw_line(Vector2(c.x - r * 0.38, y),
+						Vector2(c.x + r * 0.85, y), cor, 3.0)
+			"artilharia":
+				draw_arc(c, r * 0.88, 0, TAU, 40, cor, 3.0)
+				draw_arc(c, r * 0.52, 0, TAU, 36, cor, 3.0)
+				draw_circle(c, r * 0.2, OURO)
+			"moral":
+				draw_circle(c, r * 0.92, OURO)
+				draw_arc(c, r * 0.92, 0, TAU, 40, OURO.darkened(0.3), 2.5)
+				draw_circle(c + Vector2(-r * 0.34, -r * 0.22), r * 0.11,
+					Color("5a4200"))
+				draw_circle(c + Vector2(r * 0.34, -r * 0.22), r * 0.11,
+					Color("5a4200"))
+				draw_arc(c + Vector2(0, r * 0.08), r * 0.48, PI * 0.18,
+					PI * 0.82, 24, Color("5a4200"), 3.0)
+			"lesao":
+				draw_circle(c, r * 0.95, Color.WHITE)
+				draw_arc(c, r * 0.95, 0, TAU, 40, PERIGO.darkened(0.15), 2.5)
+				draw_rect(Rect2(c + Vector2(-r * 0.18, -r * 0.58),
+					Vector2(r * 0.36, r * 1.16)), PERIGO)
+				draw_rect(Rect2(c + Vector2(-r * 0.58, -r * 0.18),
+					Vector2(r * 1.16, r * 0.36)), PERIGO)
+			"treino":
+				# haltere simples
+				draw_line(c + Vector2(-r * 0.55, 0), c + Vector2(r * 0.55, 0),
+					cor, 5.0)
+				for lado in [-1.0, 1.0]:
+					draw_rect(Rect2(c + Vector2(lado * r * 0.72 - r * 0.13,
+						-r * 0.72), Vector2(r * 0.26, r * 1.44)), cor)
+					draw_rect(Rect2(c + Vector2(lado * r * 0.42 - r * 0.1,
+						-r * 0.48), Vector2(r * 0.2, r * 0.96)),
+						cor.darkened(0.18))
 			_:
 				draw_circle(c, r * 0.7, cor)
 
