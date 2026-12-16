@@ -1,14 +1,21 @@
-name: Build Top Soccer
+name: Build Top Soccer (Godot)
+
+# Projeto Godot mora na pasta godot/ do repo; o Kotlin fica na raiz por
+# enquanto. Este arquivo vai em .github/workflows/build.yml do repo
+# (criado manualmente pelo Davi — a integração não cria workflow).
 
 on:
   push:
     branches: [main]
     tags: ['v*']
-  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: write
+
+env:
+  GODOT_VERSION: 4.8-stable
+  GODOT_TEMPLATES_VERSION: 4.8.stable
 
 jobs:
   build:
@@ -23,31 +30,81 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Sem gradle wrapper no repo: o Gradle vem da action, versão fixa
-      # compatível com o AGP 8.5.2 (exige Gradle 8.7+).
-      - name: Gradle 8.7
-        uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: '8.7'
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Compilar APK debug
-        run: gradle assembleDebug --stacktrace
+      - name: Pacotes do Android SDK
+        run: |
+          sdkmanager "platform-tools" "build-tools;34.0.0" "platforms;android-34" "cmdline-tools;latest"
+
+      - name: Cache do Godot + templates
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}
+
+      - name: Baixar Godot headless + export templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot
+          cd ~/godot
+          curl -sL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}_linux.x86_64" godot
+          chmod +x godot
+          curl -sL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_TEMPLATES_VERSION}
+          unzip -q templates.tpz -d templates_extraidos
+          mv templates_extraidos/templates/* ~/.local/share/godot/export_templates/${GODOT_TEMPLATES_VERSION}/
+          rm -rf templates.tpz templates_extraidos godot.zip
+
+      - name: Configurar editor settings (SDKs) e keystore debug fixa
+        run: |
+          mkdir -p ~/.config/godot
+          for arquivo in editor_settings-4.tres editor_settings-4.8.tres; do
+            cat > ~/.config/godot/$arquivo <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_SDK_ROOT"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
+          done
+          # keystore debug fixa (só debug, pública de propósito): instalar
+          # por cima sem desinstalar/perder save. Reconstruída do .b64.
+          base64 -d godot/debug.keystore.b64 > godot/debug.keystore
+          # preset usa caminho relativo; troca pelo absoluto p/ o export
+          sed -i "s|keystore/debug=\"debug.keystore\"|keystore/debug=\"$PWD/godot/debug.keystore\"|" godot/export_presets.cfg
+
+      - name: Importar projeto
+        run: ~/godot/godot --headless --path godot --import
+
+      - name: Testes de lógica
+        run: ~/godot/godot --headless --path godot -s tests/teste_logica.gd
+
+      - name: Exportar APK debug
+        run: |
+          ~/godot/godot --headless --path godot --export-debug "Android" "$PWD/top-soccer-debug.apk"
+          ls -lh top-soccer-debug.apk
 
       - name: Publicar APK como artifact
         uses: actions/upload-artifact@v4
         with:
           name: top-soccer-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: top-soccer-debug.apk
           if-no-files-found: error
 
       - name: Publicar release (só em tag v*)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "${GITHUB_REF_NAME}" \
-            app/build/outputs/apk/debug/app-debug.apk \
+            top-soccer-debug.apk \
             --title "Top Soccer ${GITHUB_REF_NAME}" \
-            --notes "APK debug do Top Soccer (${GITHUB_REF_NAME}). Baixe o app-debug.apk e instale no celular." \
+            --notes "APK debug do Top Soccer (${GITHUB_REF_NAME}). Baixe o top-soccer-debug.apk e instale no celular." \
             || gh release upload "${GITHUB_REF_NAME}" \
-                 app/build/outputs/apk/debug/app-debug.apk --clobber
+                 top-soccer-debug.apk --clobber
