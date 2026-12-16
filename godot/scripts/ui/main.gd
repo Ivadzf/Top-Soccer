@@ -9,6 +9,14 @@ var _slot_pendente: int = 0
 var _ordenacao_elenco: String = "posicao"
 var _ordem_crescente: bool = true
 var _titular_selecionado: int = -1
+var _origem_ficha: String = "elenco"
+var _filtro_mercado: Dictionary = {
+	"nome": "", "posicao": "", "idadeMax": 99, "gerMin": 0,
+	"valorMax": 999999.0, "paisId": "", "ordenacao": "ger",
+	"apenasAVenda": false, "apenasObservados": false,
+}
+var _aba_transferencias: String = "todas"
+var _temporada_transferencias: int = 0 # 0 = temporada atual
 
 var _raiz: VBoxContainer
 var _overlay: Control
@@ -368,6 +376,25 @@ func mostrar_carreira() -> void:
 	elenco_botao.pressed.connect(mostrar_elenco)
 	gestao_linha.add_child(_expandir(elenco_botao))
 	coluna.add_child(gestao_linha)
+
+	# mercado (Lote 4): janela, propostas e atalhos
+	var janela_aberta := Mercado.janela_aberta(carreira)
+	coluna.add_child(Tema.rotulo("💼 " + Mercado.texto_janela(carreira), 16,
+		Tema.ACENTO if janela_aberta else Tema.TEXTO_SUAVE, janela_aberta))
+	var propostas: Array = carreira.get("propostasRecebidas", [])
+	if not propostas.is_empty():
+		var botao_propostas := Tema.botao(
+			"📩 %d proposta(s) recebida(s) — responder" % propostas.size(), true)
+		botao_propostas.pressed.connect(mostrar_propostas)
+		coluna.add_child(botao_propostas)
+	var mercado_linha := _linha(12)
+	var mercado_botao := Tema.botao("Mercado", true)
+	mercado_botao.pressed.connect(mostrar_mercado)
+	mercado_linha.add_child(_expandir(mercado_botao))
+	var transferencias_botao := Tema.botao("Transferências")
+	transferencias_botao.pressed.connect(mostrar_transferencias)
+	mercado_linha.add_child(_expandir(transferencias_botao))
+	coluna.add_child(mercado_linha)
 	var salvar := Tema.botao("Salvar agora")
 	salvar.pressed.connect(func() -> void:
 		SaveManager.salvar(carreira)
@@ -507,6 +534,16 @@ func mostrar_resultados() -> void:
 		coluna.add_child(Tema.rotulo("Liga: " + str(pais.get("nome", ""))))
 		for partida in resultados:
 			coluna.add_child(_linha_partida(partida))
+
+	var resumo_mercado: Array = carreira.get("resumoMercadoSemana", [])
+	if not resumo_mercado.is_empty():
+		coluna.add_child(Tema.titulo("Mercado da semana", 21))
+		for linha_mercado in resumo_mercado:
+			coluna.add_child(Tema.rotulo(str(linha_mercado), 16, Tema.TEXTO))
+		if not carreira.get("propostasRecebidas", []).is_empty():
+			var responder := Tema.botao("📩 Responder propostas", true)
+			responder.pressed.connect(mostrar_propostas)
+			coluna.add_child(responder)
 
 	var resumo_treino: Array = carreira.get("resumoTreinoSemana", [])
 	if not resumo_treino.is_empty():
@@ -755,6 +792,10 @@ func mostrar_elenco() -> void:
 		var nome_exibido := str(jogador["nome"])
 		if not Gestao.treino_de(carreira, str(jogador["id"])).is_empty():
 			nome_exibido += "  🏋"
+		if bool(jogador.get("aVenda", false)):
+			nome_exibido += "  🏷"
+		if Mercado.esta_emprestado(carreira, str(jogador["id"])):
+			nome_exibido += "  ↩ emprestado"
 		linha.add_child(_celula(nome_exibido, 3.2, true, false))
 		linha.add_child(_celula(str(int(jogador["idade"])), 0.9))
 		linha.add_child(_celula(str(int(jogador["ger"])), 0.9, true))
@@ -769,8 +810,46 @@ func mostrar_elenco() -> void:
 		botao_linha.focus_mode = Control.FOCUS_NONE
 		var jogador_ref: Dictionary = jogador
 		botao_linha.pressed.connect(func() -> void:
+			_origem_ficha = "elenco"
 			_mostrar_ficha(jogador_ref, clube))
 		painel.add_child(botao_linha)
+
+	# seus jogadores emprestados p/ outros clubes (função 5)
+	var emprestados_fora: Array = []
+	for jogador_id in carreira.get("emprestimos", {}):
+		var emp: Dictionary = carreira["emprestimos"][jogador_id]
+		if str(emp.get("clubeOrigemId", "")) == str(clube["id"]):
+			var jogador_emp := Mercado.jogador_por_id(
+				carreira["mundo"], str(jogador_id))
+			if not jogador_emp.is_empty():
+				emprestados_fora.append({"jogador": jogador_emp, "emp": emp})
+	if not emprestados_fora.is_empty():
+		coluna.add_child(Tema.titulo("Emprestados p/ outros clubes", 21))
+		for item in emprestados_fora:
+			var jogador_emp: Dictionary = item["jogador"]
+			var destino := GeradorMundo.clube_do_mundo(
+				carreira["mundo"], str(item["emp"]["clubeDestinoId"]))
+			var painel_emp := Tema.cartao()
+			coluna.add_child(painel_emp)
+			var linha_emp := _linha(8)
+			painel_emp.add_child(linha_emp)
+			linha_emp.add_child(Tema.selo(str(jogador_emp["posicao"]),
+				Tema.cor_posicao(str(jogador_emp["posicao"]))))
+			linha_emp.add_child(_celula(
+				"%s · GER %d · no %s · volta em %d" % [
+					str(jogador_emp["nome"]), int(jogador_emp["ger"]),
+					str(destino.get("nome", "?")),
+					int(item["emp"]["temporadaRetorno"])], 3.2, true, false))
+			var botao_emp := Button.new()
+			botao_emp.flat = true
+			botao_emp.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			botao_emp.focus_mode = Control.FOCUS_NONE
+			var jogador_ref_emp: Dictionary = jogador_emp
+			var destino_ref: Dictionary = destino
+			botao_emp.pressed.connect(func() -> void:
+				_origem_ficha = "elenco"
+				_mostrar_ficha(jogador_ref_emp, destino_ref))
+			painel_emp.add_child(botao_emp)
 
 
 func _mostrar_ficha(jogador: Dictionary, clube: Dictionary) -> void:
@@ -821,6 +900,7 @@ func _mostrar_ficha(jogador: Dictionary, clube: Dictionary) -> void:
 	for fato in [["Idade", str(int(jogador["idade"])) + " anos"],
 			["Potencial", str(int(jogador["potencial"]))],
 			["Valor", Tema.formatar_dinheiro(float(jogador["valor"]))],
+			["Multa", Tema.formatar_dinheiro(Mercado.multa_de(jogador))],
 			["Temporada", "%dJ · %dG · %dA" % [int(stats["jogos"]),
 				int(stats["gols"]), int(stats["assistencias"])]]]:
 		var caixa := VBoxContainer.new()
@@ -856,6 +936,7 @@ func _mostrar_ficha(jogador: Dictionary, clube: Dictionary) -> void:
 		coluna.add_child(linha_attr)
 
 	_secao_treino_ficha(coluna, jogador, clube)
+	_secao_mercado_ficha(coluna, jogador, clube)
 
 	var fechar := Tema.botao("Fechar", true)
 	fechar.pressed.connect(_fechar_overlay)
@@ -1074,3 +1155,595 @@ func _definir_treino_ficha(jogador: Dictionary, clube: Dictionary,
 		return
 	SaveManager.salvar(carreira)
 	_mostrar_ficha(jogador, clube)
+
+
+# ---------- Mercado (Lote 4) ----------
+
+func _apos_transacao(mensagem: String) -> void:
+	SaveManager.salvar(carreira)
+	_fechar_overlay()
+	match _origem_ficha:
+		"mercado":
+			mostrar_mercado()
+		"propostas":
+			mostrar_propostas()
+		"elenco":
+			mostrar_elenco()
+		_:
+			mostrar_carreira()
+	_aviso(mensagem)
+
+
+func _secao_mercado_ficha(coluna: VBoxContainer, jogador: Dictionary,
+		clube: Dictionary) -> void:
+	var meu_id := str(carreira.get("clubeId", ""))
+	var emp := Mercado.emprestimo_de(carreira, str(jogador["id"]))
+	coluna.add_child(Tema.titulo("Mercado", 19))
+	coluna.add_child(Tema.rotulo("💼 " + Mercado.texto_janela(carreira), 15,
+		Tema.ACENTO if Mercado.janela_aberta(carreira) else Tema.TEXTO_SUAVE))
+	if not emp.is_empty():
+		var origem := GeradorMundo.clube_do_mundo(
+			carreira["mundo"], str(emp["clubeOrigemId"]))
+		var destino := GeradorMundo.clube_do_mundo(
+			carreira["mundo"], str(emp["clubeDestinoId"]))
+		coluna.add_child(Tema.rotulo(
+			"↩ Emprestado do %s ao %s · volta em %d · taxa %s" % [
+				str(origem.get("nome", "?")), str(destino.get("nome", "?")),
+				int(emp["temporadaRetorno"]),
+				Tema.formatar_dinheiro(float(emp["taxa"]))],
+			15, Tema.OURO, true))
+		coluna.add_child(Tema.rotulo(
+			"Jogador emprestado não pode ser vendido nem emprestado de novo.", 14))
+		return
+
+	if str(jogador["clubeId"]) == meu_id:
+		# vender / emprestar os próprios (funções 5 e 6)
+		var linha_venda := _linha(8)
+		var a_venda := bool(jogador.get("aVenda", false))
+		var botao_listar := Tema.botao(
+			"🏷 Retirar da venda" if a_venda else "🏷 Colocar à venda", a_venda)
+		botao_listar.pressed.connect(func() -> void:
+			var erro := Mercado.alternar_a_venda(carreira, str(jogador["id"]))
+			if erro != "":
+				_aviso(erro)
+				return
+			SaveManager.salvar(carreira)
+			_mostrar_ficha(jogador, clube)
+			_aviso("À venda: propostas chegam ao jogar rodadas." if
+				bool(jogador.get("aVenda", false)) else "Retirado da venda."))
+		linha_venda.add_child(_expandir(botao_listar))
+		var botao_emprestar := Tema.botao("Emprestar…")
+		botao_emprestar.pressed.connect(func() -> void:
+			_escolher_destino_emprestimo(jogador))
+		linha_venda.add_child(_expandir(botao_emprestar))
+		coluna.add_child(linha_venda)
+		var oferta := Mercado.oferta_venda_rapida(carreira, jogador)
+		if not oferta.is_empty():
+			var botao_rapida := Tema.botao("Venda rápida: %s oferece %s" % [
+				str(oferta["clubeNome"]),
+				Tema.formatar_dinheiro(float(oferta["valor"]))])
+			botao_rapida.pressed.connect(func() -> void:
+				_confirmar("Vender %s?" % str(jogador["nome"]),
+					"O %s paga %s agora (valor de mercado %s, multa %s)." % [
+						str(oferta["clubeNome"]),
+						Tema.formatar_dinheiro(float(oferta["valor"])),
+						Tema.formatar_dinheiro(float(jogador["valor"])),
+						Tema.formatar_dinheiro(Mercado.multa_de(jogador))],
+					func() -> void:
+						var resultado := Mercado.vender_rapido(
+							carreira, str(jogador["id"]))
+						if str(resultado["status"]) == "erro":
+							_aviso(str(resultado["mensagem"]))
+						else:
+							_apos_transacao(str(resultado["mensagem"]))))
+			coluna.add_child(botao_rapida)
+		return
+
+	# alvo de outro clube: observar, propor, multa, empréstimo
+	var observados: Array = carreira.get("observados", [])
+	var observado: bool = observados.has(str(jogador["id"]))
+	var botao_observar := Tema.botao(
+		"★ Na minha lista" if observado else "☆ Observar", observado)
+	botao_observar.custom_minimum_size = Vector2(0, 48)
+	botao_observar.pressed.connect(func() -> void:
+		if observados.has(str(jogador["id"])):
+			observados.erase(str(jogador["id"]))
+		else:
+			observados.append(str(jogador["id"]))
+		SaveManager.salvar(carreira)
+		_mostrar_ficha(jogador, clube))
+	coluna.add_child(botao_observar)
+	if not Mercado.janela_aberta(carreira):
+		coluna.add_child(Tema.rotulo(
+			"Fora da janela é só consulta — proposta, multa e empréstimo voltam quando ela abrir.", 14))
+		return
+
+	var multa := Mercado.multa_de(jogador)
+	var pedido := Mercado.preco_pedido(carreira, jogador)
+	coluna.add_child(Tema.rotulo(
+		"Seu orçamento: %s · o clube pede ~%s · multa %s" % [
+			Tema.formatar_dinheiro(float(carreira["orcamento"])),
+			Tema.formatar_dinheiro(pedido),
+			Tema.formatar_dinheiro(multa)], 15, Tema.TEXTO))
+	var linha_oferta := _linha(10)
+	var rotulo_oferta := Tema.titulo("", 19)
+	rotulo_oferta.custom_minimum_size = Vector2(150, 0)
+	var slider := HSlider.new()
+	slider.min_value = 1
+	slider.max_value = maxi(2, int(ceilf(multa)))
+	slider.step = 1
+	slider.value = clampi(int(roundf(pedido * 0.9)), 1, int(slider.max_value))
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rotulo_oferta.text = "Oferta: " + Tema.formatar_dinheiro(slider.value)
+	slider.value_changed.connect(func(v: float) -> void:
+		rotulo_oferta.text = "Oferta: " + Tema.formatar_dinheiro(v))
+	linha_oferta.add_child(rotulo_oferta)
+	linha_oferta.add_child(slider)
+	coluna.add_child(linha_oferta)
+
+	var linha_acoes := _linha(8)
+	var botao_propor := Tema.botao("Fazer proposta", true)
+	botao_propor.pressed.connect(func() -> void:
+		_fazer_proposta(jogador, clube, int(slider.value)))
+	linha_acoes.add_child(_expandir(botao_propor))
+	var botao_multa := Tema.botao("Pagar multa (%s)" %
+		Tema.formatar_dinheiro(multa))
+	botao_multa.pressed.connect(func() -> void:
+		_confirmar("Pagar a multa de %s?" % str(jogador["nome"]),
+			"%s sai do seu orçamento e ele é seu na hora, sem negociação." %
+			Tema.formatar_dinheiro(multa),
+			func() -> void:
+				var resultado := Mercado.pagar_multa(
+					carreira, str(jogador["id"]))
+				if str(resultado["status"]) == "erro":
+					_aviso(str(resultado["mensagem"]))
+				else:
+					_apos_transacao(str(resultado["mensagem"]))))
+	linha_acoes.add_child(_expandir(botao_multa))
+	var botao_emprestimo := Tema.botao("Pedir empréstimo (taxa %s)" %
+		Tema.formatar_dinheiro(float(Mercado.taxa_emprestimo(jogador, 1))))
+	botao_emprestimo.pressed.connect(func() -> void:
+		var resultado := Mercado.pedir_emprestimo(carreira, str(jogador["id"]))
+		if str(resultado["status"]) == "erro":
+			_aviso(str(resultado["mensagem"]))
+		else:
+			_apos_transacao(str(resultado["mensagem"])))
+	linha_acoes.add_child(_expandir(botao_emprestimo))
+	coluna.add_child(linha_acoes)
+
+
+func _fazer_proposta(jogador: Dictionary, clube: Dictionary, oferta: int) -> void:
+	var resultado := Mercado.propor_compra(carreira, str(jogador["id"]), oferta)
+	match str(resultado["status"]):
+		"aceita":
+			_apos_transacao(str(resultado["mensagem"]))
+		"contraproposta":
+			var contra := int(resultado["contraproposta"])
+			_confirmar("Contraproposta",
+				"%s\nAceitar por %s?" % [str(resultado["mensagem"]),
+					Tema.formatar_dinheiro(float(contra))],
+				func() -> void:
+					var segundo := Mercado.fechar_compra(
+						carreira, str(jogador["id"]), contra)
+					if str(segundo["status"]) == "aceita":
+						_apos_transacao(str(segundo["mensagem"]))
+					else:
+						_aviso(str(segundo["mensagem"])))
+		_:
+			_aviso(str(resultado["mensagem"]))
+
+
+func _escolher_destino_emprestimo(jogador: Dictionary) -> void:
+	if not Mercado.janela_aberta(carreira):
+		_aviso("Janela fechada: " + Mercado.texto_janela(carreira).to_lower() + ".")
+		return
+	_fechar_overlay()
+	var fundo := ColorRect.new()
+	fundo.color = Color(0, 0, 0, 0.62)
+	fundo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(fundo)
+	_overlay = fundo
+	var centro := CenterContainer.new()
+	centro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fundo.add_child(centro)
+	var painel := Tema.cartao()
+	painel.custom_minimum_size = Vector2(680, 0)
+	centro.add_child(painel)
+	var coluna := VBoxContainer.new()
+	coluna.add_theme_constant_override("separation", 8)
+	painel.add_child(coluna)
+	coluna.add_child(Tema.titulo(
+		"Emprestar %s p/ onde?" % str(jogador["nome"]), 23))
+	coluna.add_child(Tema.rotulo(
+		"Ele joga e evolui lá, a taxa entra no seu orçamento e ele volta no fim do prazo."))
+	for interessado in Mercado.interessados_emprestimo(carreira, jogador):
+		var linha := _linha(8)
+		var rotulo := Tema.rotulo("%s · orçamento %s" % [
+			str(interessado["clubeNome"]),
+			Tema.formatar_dinheiro(float(interessado["orcamento"]))],
+			16, Tema.TEXTO, true)
+		rotulo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		linha.add_child(rotulo)
+		for temporadas in [1, 2]:
+			var taxa := Mercado.taxa_emprestimo(jogador, temporadas)
+			var b := Tema.botao("%d temp. · %s" % [temporadas,
+				Tema.formatar_dinheiro(float(taxa))], temporadas == 1)
+			b.custom_minimum_size = Vector2(170, 50)
+			var destino_id := str(interessado["clubeId"])
+			b.pressed.connect(func() -> void:
+				var erro := Mercado.emprestar(carreira, str(jogador["id"]),
+					destino_id, temporadas, taxa)
+				if erro != "":
+					_aviso(erro)
+				else:
+					_apos_transacao("%s emprestado ao %s por %d temporada(s), taxa de %s." % [
+						str(jogador["nome"]), str(interessado["clubeNome"]),
+						temporadas, Tema.formatar_dinheiro(float(taxa))]))
+			linha.add_child(b)
+		coluna.add_child(linha)
+	var cancelar := Tema.botao("Cancelar")
+	cancelar.pressed.connect(_fechar_overlay)
+	coluna.add_child(cancelar)
+
+
+func _opcao_botao(rotulo: String, opcoes: Array, atual: String) -> OptionButton:
+	var opcao := OptionButton.new()
+	opcao.custom_minimum_size = Vector2(0, 52)
+	opcao.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	opcao.add_theme_font_size_override("font_size", 16)
+	for i in opcoes.size():
+		opcao.add_item(rotulo + ": " + str(opcoes[i][0]), i)
+		if str(opcoes[i][1]) == atual:
+			opcao.select(i)
+	return opcao
+
+
+func mostrar_mercado() -> void:
+	var clube := _meu_clube()
+	if clube.is_empty():
+		mostrar_inicio()
+		return
+	var coluna := _nova_tela()
+	coluna.add_child(_botao_voltar(mostrar_carreira))
+	coluna.add_child(Tema.titulo("Mercado de transferências", 26))
+	var janela_aberta := Mercado.janela_aberta(carreira)
+	coluna.add_child(Tema.rotulo(
+		"💼 %s · Seu orçamento: %s" % [Mercado.texto_janela(carreira),
+			Tema.formatar_dinheiro(float(carreira["orcamento"]))],
+		16, Tema.ACENTO if janela_aberta else Tema.TEXTO_SUAVE, janela_aberta))
+	if not carreira.get("propostasRecebidas", []).is_empty():
+		var responder := Tema.botao("📩 %d proposta(s) recebida(s) — responder" %
+			carreira["propostasRecebidas"].size(), true)
+		responder.pressed.connect(mostrar_propostas)
+		coluna.add_child(responder)
+
+	# busca + filtros
+	var linha_busca := _linha(8)
+	var campo_nome := LineEdit.new()
+	campo_nome.placeholder_text = "Buscar por nome…"
+	campo_nome.text = str(_filtro_mercado.get("nome", ""))
+	campo_nome.custom_minimum_size = Vector2(0, 52)
+	campo_nome.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	campo_nome.add_theme_font_size_override("font_size", 16)
+	linha_busca.add_child(campo_nome)
+	var buscar_botao := Tema.botao("Buscar", true)
+	buscar_botao.custom_minimum_size = Vector2(140, 52)
+	buscar_botao.pressed.connect(func() -> void:
+		_filtro_mercado["nome"] = campo_nome.text
+		mostrar_mercado())
+	linha_busca.add_child(buscar_botao)
+	campo_nome.text_submitted.connect(func(_texto: String) -> void:
+		_filtro_mercado["nome"] = campo_nome.text
+		mostrar_mercado())
+	coluna.add_child(linha_busca)
+
+	var opcoes_posicao: Array = [["Todas", ""]]
+	for posicao in GeradorMundo.POSICOES:
+		opcoes_posicao.append([str(posicao), str(posicao)])
+	var opcoes_pais: Array = [["Todos", ""]]
+	for pais in carreira["mundo"]["paises"]:
+		opcoes_pais.append([str(pais["nome"]), str(pais["id"])])
+	var linha_filtros := _linha(8)
+	var sel_posicao := _opcao_botao("Posição", opcoes_posicao,
+		str(_filtro_mercado.get("posicao", "")))
+	sel_posicao.item_selected.connect(func(i: int) -> void:
+		_filtro_mercado["posicao"] = str(opcoes_posicao[i][1])
+		_filtro_mercado["nome"] = campo_nome.text
+		mostrar_mercado())
+	linha_filtros.add_child(sel_posicao)
+	var sel_pais := _opcao_botao("País", opcoes_pais,
+		str(_filtro_mercado.get("paisId", "")))
+	sel_pais.item_selected.connect(func(i: int) -> void:
+		_filtro_mercado["paisId"] = str(opcoes_pais[i][1])
+		_filtro_mercado["nome"] = campo_nome.text
+		mostrar_mercado())
+	linha_filtros.add_child(sel_pais)
+	var opcoes_ordem: Array = [["GER", "ger"], ["Valor", "valor"],
+		["Potencial", "potencial"], ["Idade", "idade"]]
+	var sel_ordem := _opcao_botao("Ordenar", opcoes_ordem,
+		str(_filtro_mercado.get("ordenacao", "ger")))
+	sel_ordem.item_selected.connect(func(i: int) -> void:
+		_filtro_mercado["ordenacao"] = str(opcoes_ordem[i][1])
+		_filtro_mercado["nome"] = campo_nome.text
+		mostrar_mercado())
+	linha_filtros.add_child(sel_ordem)
+	coluna.add_child(linha_filtros)
+
+	var linha_filtros2 := _linha(8)
+	linha_filtros2.add_child(_botao_ciclo_filtro("Idade máx.",
+		[[21, "21"], [24, "24"], [27, "27"], [30, "30"], [99, "todas"]],
+		"idadeMax", campo_nome))
+	linha_filtros2.add_child(_botao_ciclo_filtro("GER mín.",
+		[[0, "todos"], [65, "65"], [70, "70"], [75, "75"], [80, "80"]],
+		"gerMin", campo_nome))
+	linha_filtros2.add_child(_botao_ciclo_filtro("Valor máx.",
+		[[5.0, "€ 5 mi"], [15.0, "€ 15 mi"], [30.0, "€ 30 mi"],
+		[60.0, "€ 60 mi"], [999999.0, "todos"]],
+		"valorMax", campo_nome))
+	var botao_venda := Tema.botao("🏷 Só à venda",
+		bool(_filtro_mercado.get("apenasAVenda", false)))
+	botao_venda.pressed.connect(func() -> void:
+		_filtro_mercado["apenasAVenda"] = \
+			not bool(_filtro_mercado.get("apenasAVenda", false))
+		_filtro_mercado["nome"] = campo_nome.text
+		mostrar_mercado())
+	linha_filtros2.add_child(_expandir(botao_venda))
+	var botao_lista := Tema.botao("★ Minha lista",
+		bool(_filtro_mercado.get("apenasObservados", false)))
+	botao_lista.pressed.connect(func() -> void:
+		_filtro_mercado["apenasObservados"] = \
+			not bool(_filtro_mercado.get("apenasObservados", false))
+		_filtro_mercado["nome"] = campo_nome.text
+		mostrar_mercado())
+	linha_filtros2.add_child(_expandir(botao_lista))
+	coluna.add_child(linha_filtros2)
+
+	var resultados := Mercado.buscar(carreira, _filtro_mercado)
+	coluna.add_child(Tema.rotulo(
+		"%d jogador(es)%s · toque p/ ver a ficha e negociar" % [
+			resultados.size(),
+			" (mostrando os 60 primeiros — refine os filtros)"
+				if resultados.size() >= 60 else ""]))
+	var cabecalho := _linha(6)
+	cabecalho.add_child(_celula("Pos", 0.8, true))
+	cabecalho.add_child(_celula("Nome · Clube", 3.6, true, false))
+	cabecalho.add_child(_celula("Idade", 0.8, true))
+	cabecalho.add_child(_celula("GER", 0.8, true))
+	cabecalho.add_child(_celula("Pot", 0.8, true))
+	cabecalho.add_child(_celula("Valor", 1.2, true))
+	cabecalho.add_child(_celula("Multa", 1.2, true))
+	coluna.add_child(cabecalho)
+	for jogador in resultados:
+		coluna.add_child(_linha_mercado(jogador))
+
+
+func _botao_ciclo_filtro(rotulo: String, opcoes: Array, chave: String,
+		campo_nome: LineEdit) -> Button:
+	var atual: Variant = _filtro_mercado.get(chave, opcoes[0][0])
+	var indice := 0
+	for i in opcoes.size():
+		if str(opcoes[i][0]) == str(atual):
+			indice = i
+	var b := Tema.botao("%s: %s" % [rotulo, str(opcoes[indice][1])])
+	b.custom_minimum_size = Vector2(0, 52)
+	b.pressed.connect(func() -> void:
+		var proximo: Array = opcoes[(indice + 1) % opcoes.size()]
+		_filtro_mercado[chave] = proximo[0]
+		_filtro_mercado["nome"] = campo_nome.text
+		mostrar_mercado())
+	return _expandir(b) as Button
+
+
+func _linha_mercado(jogador: Dictionary) -> PanelContainer:
+	var clube_jogador := GeradorMundo.clube_do_mundo(
+		carreira["mundo"], str(jogador["clubeId"]))
+	var painel := PanelContainer.new()
+	painel.add_theme_stylebox_override("panel", Tema.estilo_caixa(Tema.CARTAO, 10))
+	var linha := _linha(6)
+	painel.add_child(linha)
+	var selo_pos := Tema.selo(str(jogador["posicao"]),
+		Tema.cor_posicao(str(jogador["posicao"])))
+	selo_pos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	selo_pos.size_flags_stretch_ratio = 0.8
+	linha.add_child(selo_pos)
+	var nome_exibido := "%s · %s" % [str(jogador["nome"]),
+		str(clube_jogador.get("nome", "?"))]
+	if bool(jogador.get("aVenda", false)):
+		nome_exibido += "  🏷"
+	if Mercado.esta_emprestado(carreira, str(jogador["id"])):
+		nome_exibido += "  ↩ emprestado"
+	if carreira.get("observados", []).has(str(jogador["id"])):
+		nome_exibido += "  ★"
+	linha.add_child(_celula(nome_exibido, 3.6, true, false))
+	linha.add_child(_celula(str(int(jogador["idade"])), 0.8))
+	linha.add_child(_celula(str(int(jogador["ger"])), 0.8, true))
+	linha.add_child(_celula(str(int(jogador["potencial"])), 0.8))
+	linha.add_child(_celula(Tema.formatar_dinheiro(float(jogador["valor"])), 1.2))
+	linha.add_child(_celula(Tema.formatar_dinheiro(Mercado.multa_de(jogador)), 1.2))
+	var botao_linha := Button.new()
+	botao_linha.flat = true
+	botao_linha.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	botao_linha.focus_mode = Control.FOCUS_NONE
+	var jogador_ref: Dictionary = jogador
+	var clube_ref: Dictionary = clube_jogador
+	botao_linha.pressed.connect(func() -> void:
+		_origem_ficha = "mercado"
+		_mostrar_ficha(jogador_ref, clube_ref))
+	painel.add_child(botao_linha)
+	return painel
+
+
+func mostrar_propostas() -> void:
+	var coluna := _nova_tela()
+	coluna.add_child(_botao_voltar(mostrar_carreira))
+	coluna.add_child(Tema.titulo("Propostas recebidas 📩", 26))
+	coluna.add_child(Tema.rotulo("💼 " + Mercado.texto_janela(carreira)))
+	var propostas: Array = carreira.get("propostasRecebidas", [])
+	if propostas.is_empty():
+		coluna.add_child(Tema.rotulo(
+			"Nenhuma proposta agora. Coloque jogadores à venda na ficha deles e jogue rodadas na janela."))
+		return
+	for proposta in propostas:
+		var jogador := Mercado.jogador_por_id(
+			carreira["mundo"], str(proposta["jogadorId"]))
+		var comprador := GeradorMundo.clube_do_mundo(
+			carreira["mundo"], str(proposta["clubeCompradorId"]))
+		var painel := Tema.cartao()
+		coluna.add_child(painel)
+		var linha := _linha(12)
+		painel.add_child(linha)
+		linha.add_child(Tema.Escudo.new(comprador, 52))
+		var textos := VBoxContainer.new()
+		textos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		textos.add_child(Tema.titulo("%s oferece %s" % [
+			str(comprador.get("nome", "?")),
+			Tema.formatar_dinheiro(float(proposta["valor"]))], 20))
+		textos.add_child(Tema.rotulo("por %s (%s, GER %d, valor %s) · expira na semana %d" % [
+			str(jogador.get("nome", "?")), str(jogador.get("posicao", "")),
+			int(jogador.get("ger", 0)),
+			Tema.formatar_dinheiro(float(jogador.get("valor", 0.0))),
+			int(proposta["expiraSemana"])]))
+		linha.add_child(textos)
+		var proposta_id := str(proposta["id"])
+		var aceitar := Tema.botao("Aceitar", true)
+		aceitar.custom_minimum_size = Vector2(140, 56)
+		aceitar.pressed.connect(func() -> void:
+			var resultado := Mercado.aceitar_proposta(carreira, proposta_id)
+			if str(resultado["status"]) == "erro":
+				_aviso(str(resultado["mensagem"]))
+			else:
+				_origem_ficha = "propostas"
+				_apos_transacao(str(resultado["mensagem"])))
+		linha.add_child(aceitar)
+		var recusar := Tema.botao("Recusar", false, true)
+		recusar.custom_minimum_size = Vector2(130, 56)
+		recusar.pressed.connect(func() -> void:
+			Mercado.recusar_proposta(carreira, proposta_id)
+			SaveManager.salvar(carreira)
+			mostrar_propostas())
+		linha.add_child(recusar)
+
+
+# ---------- Histórico global de transferências (função 2) ----------
+
+const ROTULOS_TIPO_TRANSFERENCIA: Dictionary = {
+	"compra": "compra", "venda": "venda", "venda_rapida": "venda rápida",
+	"multa": "multa paga", "ia": "entre clubes",
+	"emprestimo": "empréstimo", "retorno_emprestimo": "retorno de empréstimo",
+}
+
+
+func mostrar_transferencias() -> void:
+	var coluna := _nova_tela()
+	coluna.add_child(_botao_voltar(mostrar_carreira))
+	coluna.add_child(Tema.titulo("Transferências de todos os times", 26))
+
+	var temporadas := Mercado.temporadas_com_transferencias(carreira)
+	var temporada_atual := int(carreira["temporada"])
+	if _temporada_transferencias == 0:
+		_temporada_transferencias = temporada_atual
+	var linha_controles := _linha(8)
+	for aba in [["todas", "Todas"], ["meu", "Meu clube"],
+			["resumo", "Resumo por clube"]]:
+		var b := Tema.botao(str(aba[1]), _aba_transferencias == str(aba[0]))
+		var aba_id := str(aba[0])
+		b.pressed.connect(func() -> void:
+			_aba_transferencias = aba_id
+			mostrar_transferencias())
+		linha_controles.add_child(_expandir(b))
+	var rotulo_temporada := "Temporada: todas" if _temporada_transferencias < 0 \
+		else "Temporada: %d" % _temporada_transferencias
+	var botao_temporada := Tema.botao(rotulo_temporada)
+	botao_temporada.pressed.connect(func() -> void:
+		var opcoes: Array = [temporada_atual]
+		for t in temporadas:
+			if int(t) != temporada_atual:
+				opcoes.append(int(t))
+		opcoes.append(-1)
+		var indice := opcoes.find(_temporada_transferencias)
+		_temporada_transferencias = int(opcoes[(indice + 1) % opcoes.size()])
+		mostrar_transferencias())
+	linha_controles.add_child(_expandir(botao_temporada))
+	coluna.add_child(linha_controles)
+
+	var temporada_filtro := 0 if _temporada_transferencias < 0 \
+		else _temporada_transferencias
+	if _aba_transferencias == "resumo":
+		_tabela_resumo_transferencias(coluna, temporada_filtro)
+		return
+	var lista := Mercado.historico(carreira,
+		"meu" if _aba_transferencias == "meu" else "todas", temporada_filtro)
+	if lista.is_empty():
+		coluna.add_child(Tema.rotulo(
+			"Nenhuma transferência registrada nesse recorte ainda. Jogue rodadas na janela p/ o mercado mexer."))
+		return
+	coluna.add_child(Tema.rotulo("%d movimentação(ões)%s" % [lista.size(),
+		" (mostrando as 80 mais recentes)" if lista.size() > 80 else ""]))
+	for i in mini(80, lista.size()):
+		coluna.add_child(_linha_transferencia(lista[i]))
+
+
+func _linha_transferencia(item: Dictionary) -> PanelContainer:
+	var meu: bool = str(item["deClubeId"]) == str(carreira["clubeId"]) or \
+		str(item["paraClubeId"]) == str(carreira["clubeId"])
+	var painel := PanelContainer.new()
+	painel.add_theme_stylebox_override("panel", Tema.estilo_caixa(
+		Tema.CARTAO_CLARO if meu else Tema.CARTAO, 10,
+		Tema.ACENTO if meu else Tema.BORDA))
+	var linha := _linha(8)
+	painel.add_child(linha)
+	linha.add_child(_celula("T%d S%d" % [int(item["temporada"]),
+		int(item["semana"])], 0.9))
+	var selo_pos := Tema.selo(str(item["posicao"]),
+		Tema.cor_posicao(str(item["posicao"])))
+	selo_pos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	selo_pos.size_flags_stretch_ratio = 0.7
+	linha.add_child(selo_pos)
+	linha.add_child(_celula(str(item["jogadorNome"]), 2.4, true, false))
+	linha.add_child(_celula("%s → %s" % [str(item["deClubeNome"]),
+		str(item["paraClubeNome"])], 3.2, meu, false))
+	linha.add_child(_celula(Tema.formatar_dinheiro(float(item["valor"])), 1.1, true))
+	linha.add_child(_celula(str(ROTULOS_TIPO_TRANSFERENCIA.get(
+		str(item["tipo"]), item["tipo"])), 1.6))
+	return painel
+
+
+func _tabela_resumo_transferencias(coluna: VBoxContainer,
+		temporada_filtro: int) -> void:
+	var lista := Mercado.resumo_por_clube(carreira, temporada_filtro)
+	if lista.is_empty():
+		coluna.add_child(Tema.rotulo(
+			"Nenhum clube movimentou nesse recorte ainda."))
+		return
+	coluna.add_child(Tema.rotulo(
+		"Entradas/saídas e saldo (recebido − gasto) por clube."))
+	var cabecalho := _linha(6)
+	cabecalho.add_child(_celula("Clube", 3.2, true, false))
+	for titulo_coluna in ["Entradas", "Saídas", "Gasto", "Recebido", "Saldo"]:
+		cabecalho.add_child(_celula(titulo_coluna, 1.2, true))
+	coluna.add_child(cabecalho)
+	for linha_resumo in lista:
+		var meu: bool = str(linha_resumo["clubeId"]) == str(carreira["clubeId"])
+		var painel := PanelContainer.new()
+		painel.add_theme_stylebox_override("panel", Tema.estilo_caixa(
+			Tema.CARTAO_CLARO if meu else Tema.CARTAO, 10,
+			Tema.ACENTO if meu else Tema.BORDA))
+		coluna.add_child(painel)
+		var linha := _linha(6)
+		painel.add_child(linha)
+		linha.add_child(_celula(str(linha_resumo["clubeNome"]), 3.2, meu, false))
+		linha.add_child(_celula(str(int(linha_resumo["entradas"])), 1.2, meu))
+		linha.add_child(_celula(str(int(linha_resumo["saidas"])), 1.2, meu))
+		linha.add_child(_celula(
+			Tema.formatar_dinheiro(float(linha_resumo["gasto"])), 1.2, meu))
+		linha.add_child(_celula(
+			Tema.formatar_dinheiro(float(linha_resumo["recebido"])), 1.2, meu))
+		var saldo := float(linha_resumo["saldo"])
+		var celula_saldo := _celula(Tema.formatar_dinheiro(absf(saldo)), 1.2, true)
+		celula_saldo.text = ("+" if saldo > 0 else "−" if saldo < 0 else "") + \
+			celula_saldo.text
+		celula_saldo.add_theme_color_override("font_color",
+			Tema.ACENTO if saldo > 0 else
+			Tema.PERIGO if saldo < 0 else Tema.TEXTO_SUAVE)
+		linha.add_child(celula_saldo)

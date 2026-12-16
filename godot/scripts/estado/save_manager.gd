@@ -4,7 +4,7 @@ extends RefCounted
 # Save em 3 slots, JSON em user://saves/. Escrita segura: grava .tmp,
 # mantém .bak da versão anterior e só então move para o definitivo.
 # Se o definitivo corromper, a leitura cai para o backup.
-# Formato v3 (Lote 3: escalação/treinos); saves v1/v2 migram na leitura.
+# Formato v4 (Lote 4: mercado/empréstimos); saves v1–v3 migram na leitura.
 
 const TOTAL_SLOTS := 3
 const PASTA := "user://saves"
@@ -134,6 +134,18 @@ static func _normalizar(c: Dictionary) -> void:
 	for e in c.get("eventos", []):
 		e["temporada"] = int(e["temporada"])
 		e["semana"] = int(e["semana"])
+	for j in mundo.get("jogadores", []):
+		if j.has("multa"):
+			j["multa"] = float(j["multa"])
+	for jogador_id in c.get("emprestimos", {}):
+		var emp: Dictionary = c["emprestimos"][jogador_id]
+		emp["temporadaRetorno"] = int(emp.get("temporadaRetorno", 0))
+		emp["taxa"] = int(emp.get("taxa", 0))
+	for proposta in c.get("propostasRecebidas", []):
+		proposta["valor"] = int(proposta.get("valor", 0))
+		proposta["temporada"] = int(proposta.get("temporada", 0))
+		proposta["semana"] = int(proposta.get("semana", 0))
+		proposta["expiraSemana"] = int(proposta.get("expiraSemana", 0))
 	for jogador_id in c.get("treinos", {}):
 		var treino: Dictionary = c["treinos"][jogador_id]
 		treino["progresso"] = float(treino.get("progresso", 0.0))
@@ -158,6 +170,9 @@ static func _migrar_se_preciso(c: Dictionary) -> bool:
 		c["temporadaEncerrada"] = false
 	# v3 (Lote 3): escalação padrão dos melhores + treinos vazios
 	Gestao.reparar(c)
+	# v4 (Lote 4): multa calculada, empréstimos/propostas vazios;
+	# histórico nasce dos eventos de transferência daqui p/ frente
+	Mercado.reparar(c)
 	c["versao"] = Carreiras.VERSAO_SAVE
 	if versao_arquivo < Carreiras.VERSAO_SAVE:
 		Carreiras.adicionar_evento(c, "save_migrado", {

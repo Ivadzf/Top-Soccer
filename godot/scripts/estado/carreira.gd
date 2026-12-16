@@ -6,7 +6,7 @@ extends RefCounted
 # aposentadorias e viradas (base das estatísticas globais e premiações
 # dos lotes seguintes). Portado do Kotlin (Carreira.kt).
 
-const VERSAO_SAVE := 3
+const VERSAO_SAVE := 4
 const TEMPORADA_INICIAL := 2026
 
 
@@ -50,7 +50,12 @@ static func criar(mundo: Dictionary, clube_id: String, slot: int) -> Dictionary:
 		"escalacoesSalvas": {},
 		"treinos": {},
 		"resumoTreinoSemana": [],
+		"emprestimos": {},
+		"propostasRecebidas": [],
+		"observados": [],
+		"resumoMercadoSemana": [],
 	}
+	Mercado.reparar(carreira)
 	adicionar_evento(carreira, "carreira_criada", {
 		"clubeId": clube_id,
 		"clubeNome": str(clube["nome"]),

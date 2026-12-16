@@ -9,7 +9,7 @@ datapacks).
 No repositório `Ivadzf/Top-Soccer` este projeto mora na pasta `godot/`
 (o Kotlin fica na raiz por enquanto).
 
-## O que já tem (Lotes 1+2 + partida 2D + Lote 3 gestão)
+## O que já tem (Lotes 1+2 + partida 2D + Lote 3 gestão + Lote 4 mercado)
 
 - Tela inicial com **3 slots** de save (continuar/nova/apagar)
 - Nova carreira: país → clube (GER médio + orçamento)
@@ -38,10 +38,25 @@ No repositório `Ivadzf/Top-Soccer` este projeto mora na pasta `godot/`
   do treino na tela de resultados e eventos registrados
 - Partida 2D com contorno escuro forte + número da camisa nos jogadores
   (time verde não some mais no gramado)
+- **Mercado (Lote 4)**: janela de transferências (semanas 1–4 e 8–10;
+  fora dela, só consulta), busca por nome + filtros (posição, país,
+  idade máx., GER mín., valor máx., só à venda, minha lista/observados)
+  e ordenação, ficha do alvo com valor e **multa rescisória** (pagar =
+  contratar na hora), proposta com aceite/recusa/**contraproposta**,
+  **vender os próprios** (listar à venda atrai propostas da IA ao jogar
+  rodadas, com notificação na carreira/resultados; venda rápida por
+  oferta instantânea), **emprestar os próprios** por 1–2 temporadas
+  escolhendo o destino entre interessados (taxa entra no orçamento,
+  jogador evolui lá e retorna na virada; emprestado não vende nem
+  empresta de novo) e pedir emprestado, **transferências da IA** entre
+  clubes a cada semana de janela (orçamento/necessidade, ninguém compra
+  sem dinheiro) e **histórico global de todos os times** (abas todas/
+  meu clube/resumo por clube com entradas, saídas, gasto, recebido e
+  saldo, por temporada) alimentado pelo registro de eventos
 - Save JSON em `user://saves/` com escrita segura (`.tmp` → `.bak` →
   definitivo, fallback p/ backup) e registro de eventos desde o dia 1;
-  formato v3 (saves v1/v2 migram na leitura: escalação padrão dos
-  melhores + treinos vazios)
+  formato v4 (saves v1–v3 migram na leitura: escalação padrão dos
+  melhores, treinos vazios, multa calculada e empréstimos vazios)
 
 ## Estrutura
 
@@ -54,6 +69,7 @@ scripts/
   dados/gerador_mundo.gd  RNG determinístico + geração de elencos
   estado/carreira.gd      criação da carreira + eventos
   estado/gestao.gd        escalação/formações, A/B, treino/conversor
+  estado/mercado.gd       janela, negociação/multa, empréstimos, IA, histórico
   estado/temporada.gd     calendário, simulação, tabela, virada
   estado/save_manager.gd  slots JSON com escrita segura
   ui/tema.gd              tema visual + escudo gerado por cores
@@ -62,6 +78,8 @@ scripts/
   ui/partida_2d.gd        partida visual 2D
 tests/teste_logica.gd     teste headless da lógica (paridade/temporada/save)
 tests/teste_lote3.gd      gestão: formações/troca/A-B/treino/migração
+tests/teste_lote4.gd      mercado: filtros/negociação/empréstimo/IA/histórico
+tests/teste_mercado_layout.gd layout mercado/transferências (+screenshot)
 tests/teste_escalacao_layout.gd  layout da escalação (+screenshot Xvfb)
 tests/teste_partida_layout.gd    layout da partida 2D (+screenshot Xvfb)
 .github/workflows/build.yml  CI (vai p/ a raiz do repo; Davi cola manual)

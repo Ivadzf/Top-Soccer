@@ -265,6 +265,8 @@ static func jogar_semana(carreira: Dictionary) -> Dictionary:
 	var resultado: Dictionary = {"partidas": [], "detalhe_usuario": {}}
 	if bool(carreira["temporadaEncerrada"]):
 		return resultado
+	# mercado antes das partidas: reforço contratado já joga a rodada
+	resultado["mercado"] = Mercado.processar_semana(carreira)
 	var da_semana: Array = []
 	for p in carreira["partidas"]:
 		if int(p["golsMandante"]) < 0 and int(p["rodada"]) == int(carreira["semana"]):
@@ -501,6 +503,10 @@ static func iniciar_nova_temporada(carreira: Dictionary) -> int:
 
 	carreira["temporada"] = int(carreira["temporada"]) + 1
 	carreira["semana"] = 1
+	# empréstimos vencidos retornam à origem na temporada nova;
+	# propostas da temporada passada expiram
+	Mercado.processar_retornos(carreira)
+	carreira["propostasRecebidas"] = []
 	carreira["stats"].clear()
 	carreira["partidas"] = gerar_calendario(mundo)
 	carreira["temporadaEncerrada"] = false
