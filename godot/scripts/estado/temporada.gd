@@ -398,6 +398,8 @@ static func jogar_semana(carreira: Dictionary) -> Dictionary:
 			}
 	resultado["partidas"] = da_semana
 	resultado["treino"] = Gestao.processar_treino_semanal(carreira)
+	# olheiros concluem missões e promessas evoluem (Lote 6)
+	resultado["base"] = Estrutura.processar_semana(carreira)
 	# recuperação de energia + lesão/suspensão cumprida + moral esfria
 	Vida.encerrar_semana(carreira, snapshot, clubes_que_jogaram, titulares_ids)
 	# titular que se lesionou/foi suspenso sai da escalação já
@@ -624,6 +626,8 @@ static func iniciar_nova_temporada(carreira: Dictionary) -> int:
 	# empréstimos vencidos retornam à origem na temporada nova;
 	# propostas da temporada passada expiram
 	Mercado.processar_retornos(carreira)
+	# salários de olheiros, promessas envelhecem e fornada (Lote 6)
+	Estrutura.processar_virada(carreira)
 	carreira["propostasRecebidas"] = []
 	carreira["stats"].clear()
 	# férias: energia cheia, lesão/suspensão/cartões zerados (Lote 4.5)

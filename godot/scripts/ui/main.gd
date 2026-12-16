@@ -208,7 +208,7 @@ func _cartao_hub(icone: String, titulo_texto: String, selo: String = "",
 	var painel := Tema.cartao()
 	painel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var coluna := VBoxContainer.new()
-	coluna.add_theme_constant_override("separation", 6)
+	coluna.add_theme_constant_override("separation", 4)
 	painel.add_child(coluna)
 	var cabecalho := _linha(10)
 	cabecalho.add_child(Tema.Icone.new(icone, 30, Tema.TEXTO_SUAVE))
@@ -233,6 +233,7 @@ func _linha_info(rotulo: String, valor: String,
 	var linha := _linha(8)
 	var l := Tema.rotulo(rotulo, 16)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.clip_text = true
 	linha.add_child(l)
 	linha.add_child(Tema.rotulo(valor, 16, cor_valor, true))
 	return linha
@@ -503,8 +504,10 @@ func _linha_comparacao(rotulo: String, meu: float, dele: float,
 	var delta := meu - dele
 	var texto_delta := ("+" if delta > 0.05 else "") + \
 		Tema.formatar_ger_medio(delta)
-	var cor_delta := Tema.ACENTO_CLARO if delta > 0.05 else \
-		Tema.PERIGO.lightened(0.2) if delta < -0.05 else Tema.TEXTO_SUAVE
+	# tolerância: diferença menor que 1 ponto é empate (cinza);
+	# só diferença relevante pinta de verde/vermelho
+	var cor_delta := Tema.ACENTO_CLARO if delta >= 1.0 else \
+		Tema.PERIGO.lightened(0.2) if delta <= -1.0 else Tema.TEXTO_SUAVE
 	var rotulo_delta := Tema.rotulo(texto_delta, 15, cor_delta, true)
 	rotulo_delta.custom_minimum_size = Vector2(48, 0)
 	linha.add_child(rotulo_delta)
@@ -546,7 +549,10 @@ func _abrir_menu_hub() -> void:
 		_fechar_overlay()
 		_aviso("Carreira salva"))
 	coluna.add_child(salvar)
-	for item in [["Estatísticas de jogadores", mostrar_estatisticas],
+	for item in [["Olheiros e missões", mostrar_olheiros],
+			["Academia juvenil", mostrar_academia],
+			["Treinamento do clube", mostrar_treinamento],
+			["Estatísticas de jogadores", mostrar_estatisticas],
 			["Prêmios e seleção do campeonato", mostrar_premios],
 			["Coeficientes de países", mostrar_coeficientes],
 			["Sala de troféus e dominação", mostrar_trofeus]]:
@@ -570,6 +576,24 @@ func _abrir_menu_hub() -> void:
 	coluna.add_child(fechar)
 
 
+func _espacador() -> Control:
+	var espaco := Control.new()
+	espaco.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	espaco.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return espaco
+
+
+## Linha de estrelas desenhadas (nível/rede): cheias em ouro,
+## vazias em cinza-azulado.
+func _linha_estrelas(cheias: int, total: int = 5) -> HBoxContainer:
+	var linha := _linha(2)
+	linha.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	for i in total:
+		linha.add_child(Tema.Icone.new("estrela", 20,
+			Tema.OURO if i < cheias else Color("44586e")))
+	return linha
+
+
 ## Hub da carreira (Lote 5, feedback do Davi): grade única alinhada
 ## de cartões maiores em rolagem horizontal por arrasto livre (em
 ## qualquer parte da tela, como no WSC) — Próximo jogo | Gestão |
@@ -585,6 +609,7 @@ func mostrar_carreira() -> void:
 	Vida.reparar(carreira)
 	Gestao.reparar(carreira)
 	Premios.reparar(carreira)
+	Estrutura.reparar(carreira)
 	var coluna := _nova_tela_hub()
 	var pais := GeradorMundo.pais_do_mundo(carreira["mundo"], str(clube["paisId"]))
 	var elenco := GeradorMundo.elenco_do_mundo(carreira["mundo"], str(clube["id"]))
@@ -664,26 +689,30 @@ func mostrar_carreira() -> void:
 	rolagem.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	coluna.add_child(rolagem)
 	_hub_rolagem = rolagem
-	var grade := GridContainer.new()
-	grade.columns = 4
-	grade.add_theme_constant_override("h_separation", 16)
-	grade.add_theme_constant_override("v_separation", 16)
+	# cartões com tamanhos variados pela importância (como no WSC):
+	# Próximo jogo e Gestão bem maiores, secundários menores; duas
+	# faixas horizontais rolando p/ o lado com arrasto livre
+	var grade := VBoxContainer.new()
+	grade.add_theme_constant_override("separation", 16)
 	grade.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rolagem.add_child(grade)
-	var larguras := [540.0, 470.0, 410.0, 410.0]
-	var alturas := [300.0, 258.0]
-	var indice_cartao := 0
-	var adicionar_cartao := func(coluna_cartao: VBoxContainer) -> void:
+	var faixa1 := _linha(16)
+	faixa1.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	grade.add_child(faixa1)
+	var faixa2 := _linha(16)
+	faixa2.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	grade.add_child(faixa2)
+	var adicionar_cartao := func(coluna_cartao: VBoxContainer,
+			faixa: int, largura: float, altura: float) -> void:
 		var painel := _painel_do_cartao(coluna_cartao)
-		painel.custom_minimum_size = Vector2(
-			larguras[indice_cartao % 4], alturas[indice_cartao / 4])
+		painel.custom_minimum_size = Vector2(largura, altura)
+		painel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		painel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		grade.add_child(painel)
-		indice_cartao += 1
+		(faixa1 if faixa == 1 else faixa2).add_child(painel)
 
 	# ===== linha 1: Próximo jogo | Gestão | Treinamento | Elenco
 	var cartao_jogo := _cartao_hub("bola", "PRÓXIMO JOGO")
-	adicionar_cartao.call(cartao_jogo)
+	adicionar_cartao.call(cartao_jogo, 1, 620.0, 285.0)
 	if bool(carreira["temporadaEncerrada"]):
 		cartao_jogo.add_child(Tema.titulo("Temporada encerrada", 24))
 		cartao_jogo.add_child(Tema.rotulo(
@@ -709,7 +738,7 @@ func mostrar_carreira() -> void:
 			for lado in [mandante, visitante]:
 				var coluna_lado := VBoxContainer.new()
 				coluna_lado.add_theme_constant_override("separation", 2)
-				var escudo := Tema.Escudo.new(lado, 62)
+				var escudo := Tema.Escudo.new(lado, 44)
 				escudo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 				coluna_lado.add_child(escudo)
 				var nome_lado := Tema.rotulo(str(lado.get("nome", "?")),
@@ -739,19 +768,35 @@ func mostrar_carreira() -> void:
 			cartao_jogo.add_child(_linha_comparacao("ATA",
 				float(resumo["ataque"]), float(forca_adv["ataque"]),
 				clube, adversario))
+			var legenda := _linha(6)
+			legenda.alignment = BoxContainer.ALIGNMENT_CENTER
+			var amostra_meu := ColorRect.new()
+			amostra_meu.color = Tema.ACENTO_CLARO
+			amostra_meu.custom_minimum_size = Vector2(22, 10)
+			amostra_meu.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			legenda.add_child(amostra_meu)
+			legenda.add_child(Tema.rotulo("você", 13, Tema.TEXTO_SUAVE, true))
+			var amostra_dele := ColorRect.new()
+			amostra_dele.color = Color("7d94ab")
+			amostra_dele.custom_minimum_size = Vector2(22, 10)
+			amostra_dele.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			legenda.add_child(amostra_dele)
+			legenda.add_child(Tema.rotulo("adversário", 13,
+				Tema.TEXTO_SUAVE, true))
+			cartao_jogo.add_child(legenda)
 		else:
 			cartao_jogo.add_child(Tema.rotulo(
 				"Sua liga já acabou; simule as rodadas restantes do mundo.",
 				16, Tema.TEXTO))
 		var linha_jogar := _linha(10)
 		var jogar := Tema.botao(_rotulo_jogar_rodada(), true)
-		jogar.custom_minimum_size = Vector2(0, 58)
+		jogar.custom_minimum_size = Vector2(0, 52)
 		jogar.add_theme_font_size_override("font_size", 22)
 		jogar.pressed.connect(_jogar_rodada)
 		linha_jogar.add_child(_expandir(jogar))
 		if not carreira.get("ultimoPosJogo", {}).is_empty():
 			var pos_jogo := Tema.botao("Último jogo")
-			pos_jogo.custom_minimum_size = Vector2(160, 58)
+			pos_jogo.custom_minimum_size = Vector2(160, 52)
 			pos_jogo.add_theme_font_size_override("font_size", 16)
 			pos_jogo.pressed.connect(mostrar_pos_jogo)
 			linha_jogar.add_child(pos_jogo)
@@ -759,7 +804,7 @@ func mostrar_carreira() -> void:
 
 	var cartao_gestao := _cartao_hub("gestao", "GESTÃO DO TIME",
 		"!" if not indisponiveis.is_empty() else "", Tema.ALERTA)
-	adicionar_cartao.call(cartao_gestao)
+	adicionar_cartao.call(cartao_gestao, 1, 540.0, 285.0)
 	cartao_gestao.add_child(_linha_info("Formação",
 		str(carreira["escalacao"]["formacao"])))
 	cartao_gestao.add_child(_linha_info("Mentalidade / pressão", "%s / %s" % [
@@ -804,7 +849,7 @@ func mostrar_carreira() -> void:
 		linha_aviso.add_child(Tema.Icone.new("lesao", 30))
 		var texto_aviso := VBoxContainer.new()
 		texto_aviso.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		texto_aviso.add_child(Tema.rotulo("Atenção · Desfalques (%d)" %
+		texto_aviso.add_child(Tema.rotulo("Desfalques (%d)" %
 			indisponiveis.size(), 15, Color("f0d9a0"), true))
 		var nomes_fora: Array = []
 		for j in indisponiveis:
@@ -823,15 +868,19 @@ func mostrar_carreira() -> void:
 
 	var cartao_treino := _cartao_hub("treino", "TREINAMENTO",
 		"!" if treinos.is_empty() else "", Tema.ALERTA)
-	adicionar_cartao.call(cartao_treino)
+	adicionar_cartao.call(cartao_treino, 1, 430.0, 285.0)
+	var linha_nivel_treino := _linha(8)
+	var rotulo_nivel := Tema.rotulo("Nível do treinamento", 16)
+	rotulo_nivel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	linha_nivel_treino.add_child(rotulo_nivel)
+	linha_nivel_treino.add_child(_linha_estrelas(
+		Estrutura.estrelas_de_nivel(Estrutura.nivel_treinamento(carreira))))
+	linha_nivel_treino.add_child(Tema.rotulo("%d/20" %
+		Estrutura.nivel_treinamento(carreira), 16, Tema.TEXTO, true))
+	cartao_treino.add_child(linha_nivel_treino)
 	cartao_treino.add_child(_linha_info("Focos ativos",
 		"%d/%d" % [treinos.size(), Gestao.MAX_TREINOS_SIMULTANEOS]))
 	if treinos.is_empty():
-		var aviso_treino := Tema.rotulo(
-			"Atenção: nenhum foco ativo nesta semana.", 16,
-			Color("f0d9a0"), true)
-		aviso_treino.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		cartao_treino.add_child(aviso_treino)
 		cartao_treino.add_child(Tema.rotulo(
 			"Maior margem p/ evoluir:", 14, Tema.TEXTO_SUAVE, true))
 		var sugestoes: Array = elenco.duplicate()
@@ -879,7 +928,7 @@ func mostrar_carreira() -> void:
 
 	var cartao_elenco := _cartao_hub("elenco", "ELENCO",
 		"!" if not indisponiveis.is_empty() else "", Tema.ALERTA)
-	adicionar_cartao.call(cartao_elenco)
+	adicionar_cartao.call(cartao_elenco, 2, 400.0, 235.0)
 	cartao_elenco.add_child(_linha_info("Jogadores", str(elenco.size())))
 	cartao_elenco.add_child(_linha_info("Craque do time",
 		"%s (%d)" % [str(craque.get("nome", "—")), int(craque.get("ger", 0))]))
@@ -894,9 +943,8 @@ func mostrar_carreira() -> void:
 	for j in elenco:
 		valor_elenco += float(j.get("valor", 0.0))
 		idade_soma += int(j["idade"])
-	cartao_elenco.add_child(_linha_info("Valor do elenco",
-		Tema.formatar_dinheiro(valor_elenco)))
-	cartao_elenco.add_child(_linha_info("Idade média",
+	cartao_elenco.add_child(_linha_info("Valor / idade média",
+		Tema.formatar_dinheiro(valor_elenco) + " · " +
 		Tema.formatar_ger_medio(float(idade_soma) /
 			float(maxi(1, elenco.size()))) + " anos"))
 	var elenco_botao := Tema.botao("Ver elenco")
@@ -905,8 +953,9 @@ func mostrar_carreira() -> void:
 	cartao_elenco.add_child(elenco_botao)
 
 	# ===== linha 2: Calendário | Mercado | Notícias | Prêmios
-	var cartao_calendario := _cartao_hub("calendario", "CALENDÁRIO")
-	adicionar_cartao.call(cartao_calendario)
+	var cartao_calendario := _cartao_hub("calendario",
+		"CALENDÁRIO · LIGA " + str(pais.get("nome", "")).to_upper())
+	adicionar_cartao.call(cartao_calendario, 2, 470.0, 235.0)
 	var proximos: Array = []
 	for p in carreira["partidas"]:
 		if int(p["golsMandante"]) < 0 and \
@@ -915,10 +964,12 @@ func mostrar_carreira() -> void:
 			proximos.append(p)
 	proximos.sort_custom(func(x: Dictionary, y: Dictionary) -> bool:
 		return int(x["rodada"]) < int(y["rodada"]))
-	if proximos.is_empty():
+	if proximos.size() <= 1:
 		cartao_calendario.add_child(Tema.rotulo(
-			"Sem jogos restantes nesta temporada.", 15, Tema.TEXTO))
-	for i in mini(3, proximos.size()):
+			"Sem jogos depois do próximo nesta temporada.", 15, Tema.TEXTO))
+	# começa no jogo seguinte ao próximo (o próximo já está no
+	# cartão PRÓXIMO JOGO); casa é o padrão, selo só p/ "Fora"
+	for i in range(1, mini(4, proximos.size())):
 		var p: Dictionary = proximos[i]
 		var em_casa_p: bool = p["mandanteId"] == clube["id"]
 		var adv := GeradorMundo.clube_do_mundo(carreira["mundo"],
@@ -933,10 +984,9 @@ func mostrar_carreira() -> void:
 			Tema.TEXTO, true)
 		nome_adv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		linha_jogo.add_child(nome_adv)
-		linha_jogo.add_child(Tema.pilula("Casa" if em_casa_p else "Fora",
-			Tema.NAVEGACAO.darkened(0.1), Tema.TEXTO, 13))
-		linha_jogo.add_child(Tema.rotulo("Liga %s" % str(pais.get("nome", "")),
-			14, Tema.TEXTO_SUAVE))
+		if not em_casa_p:
+			linha_jogo.add_child(Tema.pilula("Fora",
+				Tema.NAVEGACAO.darkened(0.1), Tema.TEXTO, 13))
 		cartao_calendario.add_child(linha_jogo)
 	var atalhos := _linha(8)
 	for item in [["tabela", "Tabela", mostrar_tabela],
@@ -951,7 +1001,7 @@ func mostrar_carreira() -> void:
 	var cartao_mercado := _cartao_hub("mercado", "MERCADO",
 		str(propostas.size()) if not propostas.is_empty() else "",
 		Tema.PERIGO)
-	adicionar_cartao.call(cartao_mercado)
+	adicionar_cartao.call(cartao_mercado, 2, 510.0, 235.0)
 	var linha_janela := _linha(8)
 	linha_janela.add_child(Tema.Icone.new("relogio", 24,
 		Tema.OURO if bool(contagem["urgente"]) else Tema.TEXTO_SUAVE))
@@ -963,7 +1013,7 @@ func mostrar_carreira() -> void:
 	cartao_mercado.add_child(linha_janela)
 	if not propostas.is_empty():
 		var botao_propostas := Tema.botao_icone("carta",
-			"Urgente · %d proposta(s) — responder" % propostas.size(), true)
+			"%d proposta(s) — responder" % propostas.size(), true)
 		botao_propostas.custom_minimum_size = Vector2(0, 52)
 		botao_propostas.pressed.connect(mostrar_propostas)
 		cartao_mercado.add_child(botao_propostas)
@@ -981,7 +1031,7 @@ func mostrar_carreira() -> void:
 	cartao_mercado.add_child(botoes_mercado)
 
 	var cartao_noticias := _cartao_hub("noticias", "NOTÍCIAS & EVENTOS")
-	adicionar_cartao.call(cartao_noticias)
+	adicionar_cartao.call(cartao_noticias, 2, 400.0, 235.0)
 	var eventos: Array = carreira.get("eventosSemana", [])
 	if not eventos.is_empty():
 		var titulo_evento := Tema.rotulo(str(eventos[0].get("titulo", "Evento")),
@@ -1005,10 +1055,11 @@ func mostrar_carreira() -> void:
 	var noticias_botao := Tema.botao("Ver notícias")
 	noticias_botao.custom_minimum_size = Vector2(0, 50)
 	noticias_botao.pressed.connect(mostrar_noticias)
+	cartao_noticias.add_child(_espacador())
 	cartao_noticias.add_child(noticias_botao)
 
 	var cartao_premios := _cartao_hub("trofeu", "PRÊMIOS & ESTATÍSTICAS")
-	adicionar_cartao.call(cartao_premios)
+	adicionar_cartao.call(cartao_premios, 2, 430.0, 235.0)
 	var destaques_liga := Premios.destaques(carreira, str(clube["paisId"]))
 	if destaques_liga.has("artilheiro"):
 		var art: Dictionary = destaques_liga["artilheiro"]
@@ -1049,6 +1100,96 @@ func mostrar_carreira() -> void:
 	botoes_premios2.add_child(_expandir(trofeus_botao))
 	cartao_premios.add_child(botoes_premios2)
 
+	# ===== cartões do Lote 6: Olheiros e Academia (faixa 1)
+	var rede := Estrutura.rede_observacao(carreira)
+	var olheiros: Array = carreira.get("olheiros", [])
+	var missoes_ativas := 0
+	var ultimo_destaque := ""
+	for olheiro in olheiros:
+		if not (olheiro.get("missao", {}) as Dictionary).is_empty():
+			missoes_ativas += 1
+		var relatorio: Array = olheiro.get("ultimoRelatorio", [])
+		if not relatorio.is_empty():
+			ultimo_destaque = "%s (%s, GER %d)" % [
+				str(relatorio[0]["nome"]), str(relatorio[0]["posicao"]),
+				int(relatorio[0]["ger"])]
+	var cartao_olheiros := _cartao_hub("olheiro", "OLHEIROS",
+		"!" if olheiros.is_empty() or missoes_ativas == 0 else "",
+		Tema.ALERTA)
+	adicionar_cartao.call(cartao_olheiros, 1, 430.0, 285.0)
+	var linha_rede := _linha(8)
+	var rotulo_rede := Tema.rotulo("Rede de observação", 16)
+	rotulo_rede.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	linha_rede.add_child(rotulo_rede)
+	linha_rede.add_child(_linha_estrelas(int(rede["estrelas"])))
+	cartao_olheiros.add_child(linha_rede)
+	cartao_olheiros.add_child(_linha_info("Olheiros contratados",
+		"%d/%d" % [olheiros.size(), Estrutura.MAX_OLHEIROS]))
+	cartao_olheiros.add_child(_linha_info("Missões ativas",
+		str(missoes_ativas)))
+	if ultimo_destaque != "":
+		var rotulo_destaque := Tema.rotulo(
+			"Último relatório: " + ultimo_destaque, 15, Tema.TEXTO)
+		rotulo_destaque.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cartao_olheiros.add_child(rotulo_destaque)
+	else:
+		var rotulo_olheiros := Tema.rotulo(
+			"Defina uma missão e receba relatórios semanais com " +
+			"potencial em faixa.", 15, Tema.TEXTO)
+		rotulo_olheiros.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cartao_olheiros.add_child(rotulo_olheiros)
+	var olheiros_botao := Tema.botao("Olheiros e missões")
+	olheiros_botao.custom_minimum_size = Vector2(0, 52)
+	olheiros_botao.pressed.connect(mostrar_olheiros)
+	cartao_olheiros.add_child(_espacador())
+	cartao_olheiros.add_child(olheiros_botao)
+
+	var promessas_base := Estrutura.promessas(carreira)
+	var fornada_liberada: bool = int(
+		carreira["academia"].get("ultimaFornada", 0)) != \
+		int(carreira["temporada"])
+	var cartao_academia := _cartao_hub("academia", "ACADEMIA",
+		"!" if fornada_liberada else "", Tema.ALERTA)
+	adicionar_cartao.call(cartao_academia, 1, 430.0, 285.0)
+	var linha_nivel_base := _linha(8)
+	var rotulo_nivel_base := Tema.rotulo("Nível da base", 16)
+	rotulo_nivel_base.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	linha_nivel_base.add_child(rotulo_nivel_base)
+	linha_nivel_base.add_child(_linha_estrelas(
+		Estrutura.estrelas_de_nivel(Estrutura.nivel_academia(carreira))))
+	linha_nivel_base.add_child(Tema.rotulo("%d/20" %
+		Estrutura.nivel_academia(carreira), 16, Tema.TEXTO, true))
+	cartao_academia.add_child(linha_nivel_base)
+	cartao_academia.add_child(_linha_info("Promessas na base",
+		"%d/%d vagas" % [promessas_base.size(),
+			Estrutura.vagas_academia(carreira)]))
+	if promessas_base.is_empty():
+		var rotulo_base_vazia := Tema.rotulo(
+			"Base vazia: capte a fornada da temporada.", 15, Tema.TEXTO)
+		rotulo_base_vazia.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cartao_academia.add_child(rotulo_base_vazia)
+	else:
+		var melhor_promessa: Dictionary = promessas_base[0]
+		for promessa in promessas_base:
+			if int(promessa["potencial"]) > int(melhor_promessa["potencial"]):
+				melhor_promessa = promessa
+		var faixa_melhor := Estrutura.faixa_potencial_promessa(
+			carreira, melhor_promessa)
+		cartao_academia.add_child(_linha_info("Maior promessa",
+			"%s (%s, %d anos)" % [str(melhor_promessa["nome"]),
+				str(melhor_promessa["posicao"]),
+				int(melhor_promessa["idade"])]))
+		cartao_academia.add_child(_linha_info("GER / potencial",
+			"%d · %d–%d" % [int(melhor_promessa["ger"]),
+				int(faixa_melhor["min"]), int(faixa_melhor["max"])]))
+	var academia_botao := Tema.botao("Academia juvenil")
+	academia_botao.custom_minimum_size = Vector2(0, 52)
+	academia_botao.pressed.connect(mostrar_academia)
+	cartao_academia.add_child(_espacador())
+	cartao_academia.add_child(academia_botao)
+
+	# ordem da faixa 2: Calendário | Mercado | Notícias | Elenco | Prêmios
+	faixa2.move_child(_painel_do_cartao(cartao_elenco), 3)
 
 
 ## Cartão do evento aleatório da semana (festa, prodígio, etc.).
@@ -1194,41 +1335,80 @@ func _coluna_time_pre_jogo(clube: Dictionary, eh_meu: bool) -> VBoxContainer:
 
 
 func mostrar_pre_jogo() -> void:
-	var clube := _meu_clube()
 	var proxima := Temporada.proxima_partida(carreira)
-	if clube.is_empty() or proxima.is_empty():
-		mostrar_carreira()
+	if proxima.is_empty():
+		_aviso("Sem próxima partida (temporada encerrada).")
 		return
-	Gestao.reparar(carreira)
-	var coluna := _nova_tela()
-	coluna.add_child(_botao_voltar(mostrar_carreira))
 	var mandante := GeradorMundo.clube_do_mundo(
 		carreira["mundo"], str(proxima["mandanteId"]))
 	var visitante := GeradorMundo.clube_do_mundo(
 		carreira["mundo"], str(proxima["visitanteId"]))
-	coluna.add_child(Tema.titulo("Pré-jogo — Rodada %d" %
-		int(proxima["rodada"]), 28))
-	coluna.add_child(Tema.rotulo(
-		"Confira as escalações, a energia e os desfalques. Ajuste a tática se quiser antes de apitar."))
-	var confronto := _linha(16)
-	coluna.add_child(confronto)
-	confronto.add_child(_coluna_time_pre_jogo(
-		mandante, str(mandante["id"]) == str(clube["id"])))
-	confronto.add_child(_coluna_time_pre_jogo(
-		visitante, str(visitante["id"]) == str(clube["id"])))
-	var acoes := _linha(12)
-	var assistir := Tema.botao("Assistir partida", true)
-	assistir.pressed.connect(func() -> void: _executar_rodada(true))
-	acoes.add_child(_expandir(assistir))
-	var simular := Tema.botao("Simular direto")
-	simular.pressed.connect(func() -> void: _executar_rodada(false))
-	acoes.add_child(_expandir(simular))
+	# barra superior FIXA (feedback do Davi, como no WSC): Jogar e
+	# Pular sempre visíveis no topo; as escalações rolam embaixo
+	for filho in get_children():
+		filho.queue_free()
+	_overlay = null
+	_hub_rolagem = null
+	var margem := MarginContainer.new()
+	margem.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margem.add_theme_constant_override("margin_left", 20)
+	margem.add_theme_constant_override("margin_right", 20)
+	margem.add_theme_constant_override("margin_top", 12)
+	margem.add_theme_constant_override("margin_bottom", 12)
+	add_child(margem)
+	var coluna := VBoxContainer.new()
+	coluna.add_theme_constant_override("separation", 10)
+	margem.add_child(coluna)
+
+	var barra := Tema.cartao()
+	coluna.add_child(barra)
+	var linha_barra := _linha(10)
+	barra.add_child(linha_barra)
+	linha_barra.add_child(_botao_voltar(mostrar_carreira))
+	var titulo_pre := Tema.titulo("Pré-jogo · Rodada %d" %
+		int(proxima["rodada"]), 24)
+	titulo_pre.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	titulo_pre.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	linha_barra.add_child(titulo_pre)
 	var ajustar := Tema.botao("Ajustar escalação")
+	ajustar.custom_minimum_size = Vector2(220, 60)
 	ajustar.pressed.connect(mostrar_escalacao)
-	acoes.add_child(_expandir(ajustar))
-	coluna.add_child(acoes)
+	linha_barra.add_child(ajustar)
+	var pular := Tema.botao("Pular")
+	pular.custom_minimum_size = Vector2(150, 60)
+	pular.pressed.connect(func() -> void: _executar_rodada(false))
+	linha_barra.add_child(pular)
+	var jogar := Tema.botao("Jogar", true)
+	jogar.custom_minimum_size = Vector2(190, 60)
+	jogar.add_theme_font_size_override("font_size", 20)
+	jogar.pressed.connect(func() -> void: _executar_rodada(true))
+	linha_barra.add_child(jogar)
 
+	coluna.add_child(Tema.rotulo(
+		"Confira titulares, energia e desfalques. Jogar assiste à " +
+		"partida 2D; Pular simula direto e mostra o pós-jogo.", 15))
 
+	var rolagem := ScrollContainer.new()
+	rolagem.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	rolagem.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	rolagem.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rolagem.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	coluna.add_child(rolagem)
+	var conteudo := VBoxContainer.new()
+	conteudo.add_theme_constant_override("separation", 10)
+	conteudo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rolagem.add_child(conteudo)
+	var confronto := _linha(16)
+	conteudo.add_child(confronto)
+	confronto.add_child(_coluna_time_pre_jogo(mandante,
+		str(mandante["id"]) == str(carreira["clubeId"])))
+	var versos := Tema.titulo("×", 34)
+	versos.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	confronto.add_child(versos)
+	confronto.add_child(_coluna_time_pre_jogo(visitante,
+		str(visitante["id"]) == str(carreira["clubeId"])))
+	modulate = Color(1, 1, 1, 0)
+	create_tween().tween_property(self, "modulate", Color.WHITE, 0.16)
 func mostrar_pos_jogo() -> void:
 	var clube := _meu_clube()
 	var pos: Dictionary = carreira.get("ultimoPosJogo", {})
@@ -2326,6 +2506,8 @@ func _apos_transacao(mensagem: String) -> void:
 			mostrar_mercado()
 		"propostas":
 			mostrar_propostas()
+		"olheiros":
+			mostrar_olheiros()
 		"elenco":
 			mostrar_elenco()
 		_:
@@ -2435,11 +2617,26 @@ func _secao_mercado_ficha(coluna: VBoxContainer, jogador: Dictionary,
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	rotulo_oferta.text = "Oferta: " + Tema.formatar_dinheiro(slider.value)
+	var rotulo_chances := Tema.titulo("", 19)
+	rotulo_chances.custom_minimum_size = Vector2(170, 0)
+	rotulo_chances.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var atualizar_chances := func(v: float) -> void:
+		var chances := Mercado.chances_compra(carreira, jogador, int(v))
+		rotulo_chances.text = "Chances: %d%%" % chances
+		rotulo_chances.add_theme_color_override("font_color",
+			Tema.ACENTO_CLARO if chances >= 70 else
+			Tema.OURO if chances >= 35 else Tema.PERIGO.lightened(0.15))
+	atualizar_chances.call(slider.value)
 	slider.value_changed.connect(func(v: float) -> void:
-		rotulo_oferta.text = "Oferta: " + Tema.formatar_dinheiro(v))
+		rotulo_oferta.text = "Oferta: " + Tema.formatar_dinheiro(v)
+		atualizar_chances.call(v))
 	linha_oferta.add_child(rotulo_oferta)
 	linha_oferta.add_child(slider)
+	linha_oferta.add_child(rotulo_chances)
 	coluna.add_child(linha_oferta)
+	coluna.add_child(Tema.rotulo(
+		"Chances de o clube aceitar a oferta (100% na multa, sem negociar).",
+		13, Tema.TEXTO_SUAVE))
 
 	var linha_acoes := _linha(8)
 	var botao_propor := Tema.botao("Fazer proposta", true)
@@ -2780,6 +2977,14 @@ func mostrar_propostas() -> void:
 				_origem_ficha = "propostas"
 				_apos_transacao(str(resultado["mensagem"])))
 		linha.add_child(aceitar)
+		var negociar := Tema.botao("Negociar")
+		negociar.custom_minimum_size = Vector2(150, 56)
+		var proposta_ref: Dictionary = proposta
+		negociar.pressed.connect(func() -> void:
+			_negociar_proposta(proposta_ref,
+				int(proposta_ref["valor"]) +
+				Mercado.passo_negociacao(int(proposta_ref["valor"]))))
+		linha.add_child(negociar)
 		var recusar := Tema.botao("Recusar", false, true)
 		recusar.custom_minimum_size = Vector2(130, 56)
 		recusar.pressed.connect(func() -> void:
@@ -3492,3 +3697,578 @@ func mostrar_trofeus() -> void:
 			int(dados["vencidos"]), int(dados["total"]), pct],
 			15, Tema.TEXTO, true))
 		coluna.add_child(linha)
+
+
+# ---------- Lote 6: negociar venda com chances % ----------
+
+## Overlay de contraproposta: passos de valor com chances de aceite
+## em verde/amarelo/vermelho (fotos do Davi). Se recusar, cai.
+func _negociar_proposta(proposta: Dictionary, valor_pedido: int) -> void:
+	var jogador := Mercado.jogador_por_id(
+		carreira["mundo"], str(proposta["jogadorId"]))
+	var comprador := GeradorMundo.clube_do_mundo(
+		carreira["mundo"], str(proposta["clubeCompradorId"]))
+	var oferta := int(proposta["valor"])
+	var passo := Mercado.passo_negociacao(oferta)
+	valor_pedido = maxi(oferta, valor_pedido)
+	var chances := Mercado.chances_contraproposta(
+		carreira, proposta, valor_pedido)
+	_fechar_overlay()
+	var fundo := ColorRect.new()
+	fundo.color = Color(0, 0, 0, 0.62)
+	fundo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(fundo)
+	_overlay = fundo
+	var centro := CenterContainer.new()
+	centro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fundo.add_child(centro)
+	var painel := Tema.cartao()
+	painel.custom_minimum_size = Vector2(620, 0)
+	centro.add_child(painel)
+	var coluna := VBoxContainer.new()
+	coluna.add_theme_constant_override("separation", 10)
+	painel.add_child(coluna)
+	coluna.add_child(Tema.titulo("Negociar venda", 24))
+	coluna.add_child(Tema.rotulo(
+		"O %s oferece %s por %s (%s, GER %d, valor %s)." % [
+			str(comprador.get("nome", "?")),
+			Tema.formatar_dinheiro(float(oferta)),
+			str(jogador.get("nome", "?")),
+			str(jogador.get("posicao", "")),
+			int(jogador.get("ger", 0)),
+			Tema.formatar_dinheiro(float(jogador.get("valor", 0.0)))],
+		16, Tema.TEXTO))
+	coluna.add_child(Tema.rotulo(
+		"Peça mais em passos de %s. Se o clube recusar, a proposta cai." %
+		Tema.formatar_dinheiro(float(passo)), 14))
+	var linha_valor := _linha(10)
+	var menos := Tema.botao("− " + Tema.formatar_dinheiro(float(passo)))
+	menos.custom_minimum_size = Vector2(150, 60)
+	menos.disabled = valor_pedido <= oferta
+	menos.pressed.connect(func() -> void:
+		_negociar_proposta(proposta, valor_pedido - passo))
+	linha_valor.add_child(menos)
+	var caixa_valor := VBoxContainer.new()
+	caixa_valor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var rotulo_valor := Tema.titulo(
+		Tema.formatar_dinheiro(float(valor_pedido)), 30)
+	rotulo_valor.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caixa_valor.add_child(rotulo_valor)
+	var rotulo_chances := Tema.titulo("Chances: %d%%" % chances, 22)
+	rotulo_chances.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rotulo_chances.add_theme_color_override("font_color",
+		Tema.ACENTO_CLARO if chances >= 70 else
+		Tema.OURO if chances >= 35 else Tema.PERIGO.lightened(0.15))
+	caixa_valor.add_child(rotulo_chances)
+	linha_valor.add_child(caixa_valor)
+	var mais := Tema.botao("+ " + Tema.formatar_dinheiro(float(passo)))
+	mais.custom_minimum_size = Vector2(150, 60)
+	mais.pressed.connect(func() -> void:
+		_negociar_proposta(proposta, valor_pedido + passo))
+	linha_valor.add_child(mais)
+	coluna.add_child(linha_valor)
+	var confirmar := Tema.botao(
+		"Contrapropor por " + Tema.formatar_dinheiro(float(valor_pedido)), true)
+	confirmar.custom_minimum_size = Vector2(0, 58)
+	confirmar.pressed.connect(func() -> void:
+		var resultado := Mercado.contrapropor_venda(
+			carreira, str(proposta["id"]), valor_pedido)
+		SaveManager.salvar(carreira)
+		_fechar_overlay()
+		mostrar_propostas()
+		_aviso(str(resultado["mensagem"])))
+	coluna.add_child(confirmar)
+	var cancelar := Tema.botao("Cancelar")
+	cancelar.pressed.connect(_fechar_overlay)
+	coluna.add_child(cancelar)
+
+
+# ---------- Lote 6: olheiros e academia ----------
+
+func _linha_atributo_olheiro(rotulo: String, valor: int) -> HBoxContainer:
+	var linha := _linha(8)
+	var nome := Tema.rotulo(rotulo, 15)
+	nome.custom_minimum_size = Vector2(210, 0)
+	linha.add_child(nome)
+	var barra := ProgressBar.new()
+	barra.min_value = 0
+	barra.max_value = 20
+	barra.value = valor
+	barra.show_percentage = false
+	barra.custom_minimum_size = Vector2(0, 16)
+	barra.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	barra.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	barra.add_theme_stylebox_override("background",
+		Tema.estilo_caixa(Color("0a2440"), 6, Tema.BORDA))
+	barra.add_theme_stylebox_override("fill",
+		Tema.estilo_caixa(Tema.cor_ger(40 + valor * 3), 6,
+			Tema.cor_ger(40 + valor * 3)))
+	linha.add_child(barra)
+	var numero := Tema.rotulo("%d/20" % valor, 15, Tema.TEXTO, true)
+	numero.custom_minimum_size = Vector2(52, 0)
+	numero.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	linha.add_child(numero)
+	return linha
+
+
+func mostrar_olheiros() -> void:
+	Estrutura.reparar(carreira)
+	var coluna := _nova_tela()
+	coluna.add_child(_botao_voltar(mostrar_carreira))
+	var linha_titulo := _linha(10)
+	linha_titulo.add_child(Tema.Icone.new("olheiro", 34))
+	linha_titulo.add_child(Tema.titulo("Olheiros e missões", 26))
+	coluna.add_child(linha_titulo)
+	var rede := Estrutura.rede_observacao(carreira)
+	var linha_rede := _linha(10)
+	linha_rede.add_child(Tema.rotulo("Rede de observação", 17, Tema.TEXTO, true))
+	linha_rede.add_child(_linha_estrelas(int(rede["estrelas"])))
+	linha_rede.add_child(Tema.rotulo(str(rede["texto"]) +
+		" · orçamento %s" % Tema.formatar_dinheiro(
+			float(carreira["orcamento"])), 15))
+	coluna.add_child(linha_rede)
+	coluna.add_child(Tema.rotulo(
+		"Missões duram 1–4 semanas e renovam sozinhas; o relatório " +
+		"chega ao jogar a rodada, com potencial em faixa (olheiro " +
+		"melhor = faixa mais estreita). Salário é por temporada."))
+
+	var olheiros: Array = carreira.get("olheiros", [])
+	if olheiros.is_empty():
+		coluna.add_child(Tema.rotulo(
+			"Nenhum olheiro contratado. Contrate abaixo p/ começar " +
+			"a receber relatórios."))
+	for olheiro in olheiros:
+		var painel := Tema.cartao()
+		coluna.add_child(painel)
+		var caixa := VBoxContainer.new()
+		caixa.add_theme_constant_override("separation", 6)
+		painel.add_child(caixa)
+		var cabecalho := _linha(10)
+		var nome_ol := Tema.titulo("%s · %d anos" % [
+			str(olheiro["nome"]), int(olheiro["idade"])], 20)
+		nome_ol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cabecalho.add_child(nome_ol)
+		cabecalho.add_child(Tema.pilula("Salário %s/temp." %
+			Tema.formatar_dinheiro(float(olheiro["salario"])),
+			Tema.NAVEGACAO.darkened(0.1), Tema.TEXTO, 14))
+		caixa.add_child(cabecalho)
+		caixa.add_child(_linha_atributo_olheiro("Avaliação de potencial",
+			int(olheiro["avaliacaoPotencial"])))
+		caixa.add_child(_linha_atributo_olheiro("Olho p/ jovens",
+			int(olheiro["jovens"])))
+		caixa.add_child(_linha_atributo_olheiro("Experiência",
+			int(olheiro["experiencia"])))
+		var missao: Dictionary = olheiro.get("missao", {})
+		if missao.is_empty():
+			caixa.add_child(Tema.rotulo("Sem missão no momento.",
+				15, Tema.OURO, true))
+		else:
+			caixa.add_child(Tema.rotulo("Missão: %s · relatório em %d semana(s)" % [
+				Estrutura.texto_missao(missao),
+				int(missao.get("semanasRestantes", 0))], 15, Tema.TEXTO, true))
+		var relatorio: Array = olheiro.get("ultimoRelatorio", [])
+		if not relatorio.is_empty():
+			caixa.add_child(Tema.titulo(
+				"Último relatório (T%d S%d)" % [
+					int(olheiro.get("relatorioTemporada", 0)),
+					int(olheiro.get("relatorioSemana", 0))], 17))
+			var indice_rel := 0
+			for entrada in relatorio:
+				var painel_entrada := Tema.painel_faixa(indice_rel, false)
+				indice_rel += 1
+				caixa.add_child(painel_entrada)
+				var linha_entrada := _linha(8)
+				painel_entrada.add_child(linha_entrada)
+				var selo_pos := Tema.selo(str(entrada["posicao"]),
+					Tema.cor_posicao(str(entrada["posicao"])))
+				selo_pos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				selo_pos.size_flags_stretch_ratio = 0.7
+				linha_entrada.add_child(selo_pos)
+				linha_entrada.add_child(_celula(str(entrada["nome"]),
+					2.6, true, false, true))
+				linha_entrada.add_child(_celula(str(entrada["clubeNome"]),
+					2.2, false, false, true))
+				linha_entrada.add_child(_celula("%d anos" %
+					int(entrada["idade"]), 1.0, false, true, true))
+				linha_entrada.add_child(_celula("GER %d" %
+					int(entrada["ger"]), 1.0, true, true, true))
+				linha_entrada.add_child(_celula("pot. %d–%d" % [
+					int(entrada["potencialMin"]),
+					int(entrada["potencialMax"])], 1.3, true, true, true))
+				linha_entrada.add_child(_celula(
+					Tema.formatar_dinheiro(float(entrada["valor"])),
+					1.1, false, true, true))
+				var botao_entrada := Button.new()
+				botao_entrada.flat = true
+				botao_entrada.set_anchors_and_offsets_preset(
+					Control.PRESET_FULL_RECT)
+				botao_entrada.focus_mode = Control.FOCUS_NONE
+				var jogador_id := str(entrada["jogadorId"])
+				botao_entrada.pressed.connect(func() -> void:
+					var jogador := Mercado.jogador_por_id(
+						carreira["mundo"], jogador_id)
+					if jogador.is_empty():
+						_aviso("Jogador não encontrado (pode ter se aposentado).")
+						return
+					_origem_ficha = "olheiros"
+					_mostrar_ficha(jogador, GeradorMundo.clube_do_mundo(
+						carreira["mundo"], str(jogador["clubeId"]))))
+				painel_entrada.add_child(botao_entrada)
+		var linha_acoes := _linha(8)
+		var definir := Tema.botao(
+			"Definir missão" if missao.is_empty() else "Mudar missão", true)
+		var olheiro_id := str(olheiro["id"])
+		definir.pressed.connect(func() -> void:
+			_definir_missao_overlay(olheiro_id))
+		linha_acoes.add_child(_expandir(definir))
+		if not missao.is_empty():
+			var cancelar := Tema.botao("Cancelar missão")
+			cancelar.pressed.connect(func() -> void:
+				Estrutura.cancelar_missao(carreira, olheiro_id)
+				SaveManager.salvar(carreira)
+				mostrar_olheiros())
+			linha_acoes.add_child(_expandir(cancelar))
+		var demitir := Tema.botao("Demitir", false, true)
+		var nome_demitir := str(olheiro["nome"])
+		demitir.pressed.connect(func() -> void:
+			_confirmar("Demitir %s?" % nome_demitir,
+				"Ele sai da rede de observação na hora, sem multa.",
+				func() -> void:
+					Estrutura.demitir_olheiro(carreira, olheiro_id)
+					SaveManager.salvar(carreira)
+					mostrar_olheiros()))
+		linha_acoes.add_child(_expandir(demitir))
+		caixa.add_child(linha_acoes)
+
+	coluna.add_child(Tema.titulo("Contratar olheiro (lista muda toda semana)", 21))
+	if olheiros.size() >= Estrutura.MAX_OLHEIROS:
+		coluna.add_child(Tema.rotulo(
+			"Rede cheia: limite de %d olheiros." % Estrutura.MAX_OLHEIROS))
+	for candidato in Estrutura.candidatos_olheiro(carreira):
+		var painel_c := Tema.cartao()
+		coluna.add_child(painel_c)
+		var linha_c := _linha(12)
+		painel_c.add_child(linha_c)
+		var textos_c := VBoxContainer.new()
+		textos_c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		textos_c.add_theme_constant_override("separation", 3)
+		textos_c.add_child(Tema.titulo("%s · %d anos · conhece %s" % [
+			str(candidato["nome"]), int(candidato["idade"]),
+			str(candidato["especialidade"])], 18))
+		textos_c.add_child(Tema.rotulo(
+			"Potencial %d/20 · Jovens %d/20 · Experiência %d/20" % [
+				int(candidato["avaliacaoPotencial"]),
+				int(candidato["jovens"]),
+				int(candidato["experiencia"])], 15, Tema.TEXTO))
+		textos_c.add_child(Tema.rotulo(
+			"Contratação %s + salário %s/temporada" % [
+				Tema.formatar_dinheiro(float(candidato["custoContratacao"])),
+				Tema.formatar_dinheiro(float(candidato["salario"]))], 14))
+		linha_c.add_child(textos_c)
+		var contratar := Tema.botao("Contratar", true)
+		contratar.custom_minimum_size = Vector2(170, 56)
+		contratar.disabled = olheiros.size() >= Estrutura.MAX_OLHEIROS
+		var candidato_id := str(candidato["id"])
+		var nome_candidato := str(candidato["nome"])
+		contratar.pressed.connect(func() -> void:
+			var erro := Estrutura.contratar_olheiro(carreira, candidato_id)
+			if erro != "":
+				_aviso(erro)
+				return
+			SaveManager.salvar(carreira)
+			mostrar_olheiros()
+			_aviso("%s contratado. Defina a primeira missão dele." %
+				nome_candidato))
+		linha_c.add_child(contratar)
+
+
+func _definir_missao_overlay(olheiro_id: String) -> void:
+	var olheiro := Estrutura.olheiro_por_id(carreira, olheiro_id)
+	if olheiro.is_empty():
+		return
+	var atual: Dictionary = olheiro.get("missao", {})
+	if atual.is_empty():
+		atual = Estrutura.missao_padrao()
+	_fechar_overlay()
+	var fundo := ColorRect.new()
+	fundo.color = Color(0, 0, 0, 0.62)
+	fundo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(fundo)
+	_overlay = fundo
+	var centro := CenterContainer.new()
+	centro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fundo.add_child(centro)
+	var painel := Tema.cartao()
+	painel.custom_minimum_size = Vector2(760, 0)
+	centro.add_child(painel)
+	var coluna := VBoxContainer.new()
+	coluna.add_theme_constant_override("separation", 8)
+	painel.add_child(coluna)
+	coluna.add_child(Tema.titulo("Missão de %s" % str(olheiro["nome"]), 23))
+	var continentes: Array = [["Qualquer região", ""]]
+	for pais in carreira["mundo"]["paises"]:
+		var continente := str(pais["continente"])
+		var ja_tem := false
+		for item in continentes:
+			if str(item[1]) == continente:
+				ja_tem = true
+		if not ja_tem:
+			continentes.append([continente, continente])
+	var opcoes_tipo: Array = []
+	for tipo in Estrutura.TIPOS_MISSAO:
+		opcoes_tipo.append([str(Estrutura.ROTULOS_TIPO_MISSAO[tipo]), tipo])
+	var opcoes_posicao: Array = [["Qualquer posição", ""]]
+	for posicao in GeradorMundo.POSICOES:
+		opcoes_posicao.append([posicao, posicao])
+	var opcoes_perfil: Array = []
+	for perfil in Estrutura.PERFIS_MISSAO:
+		opcoes_perfil.append([str(Estrutura.ROTULOS_PERFIL_MISSAO[perfil]),
+			perfil])
+	var opcoes_duracao: Array = [["1 semana", "1"], ["2 semanas", "2"],
+		["3 semanas", "3"], ["4 semanas", "4"]]
+	var opcoes_idade: Array = [["Sem limite", "99"], ["Até 18", "18"],
+		["Até 21", "21"], ["Até 25", "25"], ["Até 30", "30"]]
+	var opcoes_ger: Array = [["Sem mínimo", "0"], ["GER 65+", "65"],
+		["GER 70+", "70"], ["GER 75+", "75"], ["GER 80+", "80"]]
+	var opcoes_potencial: Array = [["Sem mínimo", "0"], ["Pot. 75+", "75"],
+		["Pot. 80+", "80"], ["Pot. 85+", "85"], ["Pot. 90+", "90"]]
+	var sel_tipo := _opcao_botao("Tipo", opcoes_tipo, str(atual["tipo"]))
+	var sel_posicao := _opcao_botao("Posição", opcoes_posicao,
+		str(atual["posicao"]))
+	var sel_regiao := _opcao_botao("Região", continentes, str(atual["regiao"]))
+	var sel_perfil := _opcao_botao("Perfil", opcoes_perfil, str(atual["perfil"]))
+	var sel_duracao := _opcao_botao("Duração", opcoes_duracao,
+		str(int(atual["duracao"])))
+	var sel_idade := _opcao_botao("Idade máx.", opcoes_idade,
+		str(int(atual["idadeMax"])))
+	var sel_ger := _opcao_botao("GER mín.", opcoes_ger,
+		str(int(atual["gerMin"])))
+	var sel_potencial := _opcao_botao("Potencial mín.", opcoes_potencial,
+		str(int(atual["potencialMin"])))
+	for par in [[sel_tipo, sel_posicao], [sel_regiao, sel_perfil],
+			[sel_duracao, sel_idade], [sel_ger, sel_potencial]]:
+		var linha_sel := _linha(8)
+		linha_sel.add_child(par[0])
+		linha_sel.add_child(par[1])
+		coluna.add_child(linha_sel)
+	coluna.add_child(Tema.rotulo(
+		"Caça-joias: até 21 anos com margem de potencial. Pechincha: " +
+		"bom e barato. Substituto: posição mais carente do seu elenco " +
+		"(se não escolher posição). Próximo adversário: relatório dos " +
+		"titulares dele.", 13))
+	var confirmar := Tema.botao("Confirmar missão", true)
+	confirmar.custom_minimum_size = Vector2(0, 56)
+	confirmar.pressed.connect(func() -> void:
+		var erro := Estrutura.definir_missao(carreira, olheiro_id, {
+			"tipo": str(opcoes_tipo[sel_tipo.selected][1]),
+			"posicao": str(opcoes_posicao[sel_posicao.selected][1]),
+			"regiao": str(continentes[sel_regiao.selected][1]),
+			"perfil": str(opcoes_perfil[sel_perfil.selected][1]),
+			"duracao": int(str(opcoes_duracao[sel_duracao.selected][1])),
+			"idadeMax": int(str(opcoes_idade[sel_idade.selected][1])),
+			"gerMin": int(str(opcoes_ger[sel_ger.selected][1])),
+			"potencialMin": int(str(opcoes_potencial[sel_potencial.selected][1])),
+		})
+		if erro != "":
+			_aviso(erro)
+			return
+		SaveManager.salvar(carreira)
+		_fechar_overlay()
+		mostrar_olheiros()
+		_aviso("Missão definida. O relatório chega ao jogar as rodadas."))
+	coluna.add_child(confirmar)
+	var cancelar := Tema.botao("Cancelar")
+	cancelar.pressed.connect(_fechar_overlay)
+	coluna.add_child(cancelar)
+
+
+func mostrar_academia() -> void:
+	Estrutura.reparar(carreira)
+	var coluna := _nova_tela()
+	coluna.add_child(_botao_voltar(mostrar_carreira))
+	var linha_titulo := _linha(10)
+	linha_titulo.add_child(Tema.Icone.new("academia", 34))
+	linha_titulo.add_child(Tema.titulo("Academia juvenil", 26))
+	coluna.add_child(linha_titulo)
+	var nivel := Estrutura.nivel_academia(carreira)
+	var linha_nivel := _linha(10)
+	linha_nivel.add_child(Tema.rotulo("Nível da base", 17, Tema.TEXTO, true))
+	linha_nivel.add_child(_linha_estrelas(Estrutura.estrelas_de_nivel(nivel)))
+	linha_nivel.add_child(Tema.rotulo("%d/20 · %d/%d vagas · orçamento %s" % [
+		nivel, Estrutura.promessas(carreira).size(),
+		Estrutura.vagas_academia(carreira),
+		Tema.formatar_dinheiro(float(carreira["orcamento"]))], 15))
+	coluna.add_child(linha_nivel)
+	coluna.add_child(Tema.rotulo(
+		"Base melhor = fornada mais forte, mais vagas, evolução mais " +
+		"rápida e faixa de potencial mais estreita. Promessa com 20 " +
+		"anos sem promover é dispensada na virada."))
+	var linha_acoes_base := _linha(8)
+	if nivel < Estrutura.NIVEL_MAXIMO:
+		var custo_melhora := Estrutura.custo_melhorar_academia(nivel)
+		var melhorar := Tema.botao("Melhorar p/ %d/20 (%s)" % [
+			nivel + 1, Tema.formatar_dinheiro(float(custo_melhora))], true)
+		melhorar.custom_minimum_size = Vector2(0, 54)
+		melhorar.pressed.connect(func() -> void:
+			var erro := Estrutura.melhorar_academia(carreira)
+			if erro != "":
+				_aviso(erro)
+				return
+			SaveManager.salvar(carreira)
+			mostrar_academia()
+			_aviso("Academia melhorada p/ o nível %d/20." %
+				Estrutura.nivel_academia(carreira)))
+		linha_acoes_base.add_child(_expandir(melhorar))
+	var fornada_liberada: bool = int(
+		carreira["academia"].get("ultimaFornada", 0)) != \
+		int(carreira["temporada"])
+	if fornada_liberada:
+		var captar := Tema.botao("Captar fornada da temporada")
+		captar.custom_minimum_size = Vector2(0, 54)
+		captar.pressed.connect(func() -> void:
+			var criadas := Estrutura.gerar_fornada(carreira)
+			if criadas.is_empty():
+				_aviso("Sem vagas livres na base. Promova ou dispense alguém.")
+				return
+			SaveManager.salvar(carreira)
+			mostrar_academia()
+			_aviso("%d promessa(s) chegaram à base." % criadas.size()))
+		linha_acoes_base.add_child(_expandir(captar))
+	coluna.add_child(linha_acoes_base)
+
+	var promessas := Estrutura.promessas(carreira)
+	if promessas.is_empty():
+		coluna.add_child(Tema.rotulo(
+			"Nenhuma promessa na base agora. A fornada chega a cada " +
+			"temporada (ou capte acima, se estiver liberada)."))
+	for promessa in promessas:
+		var faixa := Estrutura.faixa_potencial_promessa(carreira, promessa)
+		var painel := Tema.cartao()
+		coluna.add_child(painel)
+		var caixa := VBoxContainer.new()
+		caixa.add_theme_constant_override("separation", 5)
+		painel.add_child(caixa)
+		var cabecalho := _linha(10)
+		cabecalho.add_child(Tema.selo(str(promessa["posicao"]),
+			Tema.cor_posicao(str(promessa["posicao"]))))
+		var nome_pr := Tema.titulo("%s · %d anos" % [
+			str(promessa["nome"]), int(promessa["idade"])], 19)
+		nome_pr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cabecalho.add_child(nome_pr)
+		cabecalho.add_child(Tema.pilula("GER %d · pot. %d–%d" % [
+			int(promessa["ger"]), int(faixa["min"]), int(faixa["max"])],
+			Tema.NAVEGACAO.darkened(0.1), Tema.TEXTO, 14))
+		caixa.add_child(cabecalho)
+		var atributos_texto: Array = []
+		for chave in GeradorMundo.ATRIBUTOS:
+			atributos_texto.append("%s %d" % [
+				"FÔL" if chave == "FOL" else chave,
+				int(promessa["atributos"].get(chave, 0))])
+		caixa.add_child(Tema.rotulo("  ·  ".join(atributos_texto) +
+			"  ·  valor " + Tema.formatar_dinheiro(float(promessa["valor"])),
+			14, Tema.TEXTO))
+		var linha_acoes := _linha(8)
+		var foco_atual := str(promessa.get("foco", ""))
+		var botao_foco := Tema.botao("Foco: " +
+			("nenhum" if foco_atual == "" else
+			"FÔL" if foco_atual == "FOL" else foco_atual))
+		var promessa_id := str(promessa["id"])
+		botao_foco.pressed.connect(func() -> void:
+			var opcoes_foco: Array = [""]
+			for chave in GeradorMundo.ATRIBUTOS:
+				opcoes_foco.append(chave)
+			var indice := opcoes_foco.find(foco_atual)
+			Estrutura.definir_foco_promessa(carreira, promessa_id,
+				str(opcoes_foco[(indice + 1) % opcoes_foco.size()]))
+			SaveManager.salvar(carreira)
+			mostrar_academia())
+		linha_acoes.add_child(_expandir(botao_foco))
+		var custo_contrato := Estrutura.custo_contrato_promessa(promessa)
+		var promover := Tema.botao("Promover (%s)" %
+			Tema.formatar_dinheiro(float(custo_contrato)), true)
+		var nome_promover := str(promessa["nome"])
+		promover.pressed.connect(func() -> void:
+			_confirmar("Promover %s?" % nome_promover,
+				"Ele assina com o elenco principal por %s e já pode ser escalado." %
+				Tema.formatar_dinheiro(float(custo_contrato)),
+				func() -> void:
+					var erro := Estrutura.promover_promessa(
+						carreira, promessa_id)
+					if erro != "":
+						_aviso(erro)
+						return
+					SaveManager.salvar(carreira)
+					mostrar_academia()
+					_aviso("%s promovido ao elenco principal." %
+						nome_promover)))
+		linha_acoes.add_child(_expandir(promover))
+		var dispensar := Tema.botao("Dispensar", false, true)
+		dispensar.pressed.connect(func() -> void:
+			_confirmar("Dispensar %s?" % nome_promover,
+				"Ele sai da base e a vaga abre p/ a próxima fornada.",
+				func() -> void:
+					Estrutura.dispensar_promessa(carreira, promessa_id)
+					SaveManager.salvar(carreira)
+					mostrar_academia()))
+		linha_acoes.add_child(_expandir(dispensar))
+		caixa.add_child(linha_acoes)
+
+
+func mostrar_treinamento() -> void:
+	Estrutura.reparar(carreira)
+	var coluna := _nova_tela()
+	coluna.add_child(_botao_voltar(mostrar_carreira))
+	var linha_titulo := _linha(10)
+	linha_titulo.add_child(Tema.Icone.new("treino", 34))
+	linha_titulo.add_child(Tema.titulo("Treinamento do clube", 26))
+	coluna.add_child(linha_titulo)
+	var nivel := Estrutura.nivel_treinamento(carreira)
+	var linha_nivel := _linha(10)
+	linha_nivel.add_child(Tema.rotulo("Nível do treinamento",
+		17, Tema.TEXTO, true))
+	linha_nivel.add_child(_linha_estrelas(Estrutura.estrelas_de_nivel(nivel)))
+	linha_nivel.add_child(Tema.rotulo("%d/20 · ritmo %s× · orçamento %s" % [
+		nivel,
+		("%.2f" % Gestao.fator_nivel_treinamento(carreira)).replace(".", ","),
+		Tema.formatar_dinheiro(float(carreira["orcamento"]))], 15))
+	coluna.add_child(linha_nivel)
+	coluna.add_child(Tema.rotulo(
+		"Nível maior acelera o treino individual e o conversor de " +
+		"posições de todos os focos ativos (máx. %d)." %
+		Gestao.MAX_TREINOS_SIMULTANEOS))
+	if nivel < Estrutura.NIVEL_MAXIMO:
+		var custo_melhora := Estrutura.custo_melhorar_treinamento(nivel)
+		var melhorar := Tema.botao("Melhorar p/ %d/20 (%s)" % [
+			nivel + 1, Tema.formatar_dinheiro(float(custo_melhora))], true)
+		melhorar.custom_minimum_size = Vector2(0, 54)
+		melhorar.pressed.connect(func() -> void:
+			var erro := Estrutura.melhorar_treinamento(carreira)
+			if erro != "":
+				_aviso(erro)
+				return
+			SaveManager.salvar(carreira)
+			mostrar_treinamento()
+			_aviso("Treinamento melhorado p/ o nível %d/20." %
+				Estrutura.nivel_treinamento(carreira)))
+		coluna.add_child(melhorar)
+	coluna.add_child(Tema.titulo("Focos ativos", 21))
+	var treinos: Dictionary = carreira.get("treinos", {})
+	if treinos.is_empty():
+		coluna.add_child(Tema.rotulo(
+			"Nenhum foco ativo. Abra a ficha de um jogador no elenco " +
+			"e defina o treino dele."))
+	for jogador_id in treinos:
+		var jogador := Mercado.jogador_por_id(
+			carreira["mundo"], str(jogador_id))
+		if jogador.is_empty():
+			continue
+		var treino: Dictionary = treinos[jogador_id]
+		var alvo := str(treino.get("alvo", ""))
+		coluna.add_child(_linha_info(
+			"%s (%s)" % [str(jogador["nome"]), str(jogador["posicao"])],
+			("converter p/ " + alvo) if str(treino.get("tipo", "")) == "posicao"
+			else ("treinar " + ("FÔL" if alvo == "FOL" else alvo))))
+	var elenco_botao := Tema.botao("Abrir elenco p/ definir focos")
+	elenco_botao.custom_minimum_size = Vector2(0, 54)
+	elenco_botao.pressed.connect(mostrar_elenco)
+	coluna.add_child(elenco_botao)

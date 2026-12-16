@@ -633,6 +633,123 @@ static func recusar_proposta(carreira: Dictionary, proposta_id: String) -> bool:
 	return achou
 
 
+# ---------- Negociar a venda (Lote 6, fotos do Davi) ----------
+#
+# Ao receber proposta, além de aceitar/recusar dá p/ contrapropor
+# pedindo mais, em passos de valor, com as CHANCES % de aceite
+# mostradas (verde/amarelo/vermelho): pedir o valor da proposta é
+# 100%, cada ~1% a mais derruba ~7,6 pontos de chance (nas fotos:
+# +4,6% → 65%, +18% → 0%). Se o clube recusar a contraproposta, a
+# proposta cai. Mesmo espírito na compra: chances_compra estima a
+# chance da sua oferta antes de propor.
+
+## Passo de negociação (milhões) p/ um valor de proposta.
+static func passo_negociacao(valor: int) -> int:
+	return maxi(1, int(roundf(float(valor) * 0.02)))
+
+
+static func proposta_por_id(carreira: Dictionary,
+		proposta_id: String) -> Dictionary:
+	for p in carreira.get("propostasRecebidas", []):
+		if str(p["id"]) == proposta_id:
+			return p
+	return {}
+
+
+## Chances % (0–100) de o comprador aceitar o valor pedido.
+static func chances_contraproposta(carreira: Dictionary,
+		proposta: Dictionary, valor_pedido: int) -> int:
+	if proposta.is_empty() or valor_pedido <= 0:
+		return 0
+	var oferta := int(proposta.get("valor", 0))
+	if valor_pedido <= oferta:
+		return 100
+	if valor_pedido > orcamento_de(carreira,
+			str(proposta.get("clubeCompradorId", ""))):
+		return 0
+	var jogador := jogador_por_id(carreira["mundo"],
+		str(proposta.get("jogadorId", "")))
+	var razao := float(valor_pedido) / float(maxi(1, oferta))
+	var chance := 100.0 - (razao - 1.0) * 760.0
+	if not jogador.is_empty():
+		# peça importante/jovem promissor: comprador estica um pouco
+		if _eh_importante(carreira, jogador):
+			chance += 8.0
+		if int(jogador.get("idade", 99)) <= 23 and \
+				int(jogador.get("potencial", 0)) - int(jogador.get("ger", 0)) >= 6:
+			chance += 6.0
+		if bool(jogador.get("aVenda", false)):
+			chance -= 6.0
+	return clampi(int(roundf(chance)), 0, 100)
+
+
+## Contrapropõe pedindo valor_pedido pela proposta recebida.
+## Aceita: vende no valor pedido. Recusada: a proposta cai.
+## Retorna {status: aceita|recusada|erro, mensagem, chances}.
+static func contrapropor_venda(carreira: Dictionary, proposta_id: String,
+		valor_pedido: int) -> Dictionary:
+	var proposta := proposta_por_id(carreira, proposta_id)
+	if proposta.is_empty():
+		return _erro("Proposta não encontrada (pode ter expirado).")
+	if not janela_aberta(carreira):
+		return _erro("Janela fechada: " + texto_janela(carreira).to_lower() + ".")
+	var jogador := jogador_por_id(carreira["mundo"], str(proposta["jogadorId"]))
+	if jogador.is_empty() or str(jogador["clubeId"]) != str(carreira["clubeId"]):
+		return _erro("Jogador não está mais no seu elenco.")
+	if esta_emprestado(carreira, str(jogador["id"])):
+		return _erro("Jogador emprestado não pode ser vendido.")
+	var elenco := GeradorMundo.elenco_do_mundo(
+		carreira["mundo"], str(carreira["clubeId"]))
+	if elenco.size() <= ELENCO_MINIMO:
+		return _erro("Elenco no mínimo (%d): não dá p/ vender." % ELENCO_MINIMO)
+	if valor_pedido <= int(proposta["valor"]):
+		return aceitar_proposta(carreira, proposta_id)
+	var comprador_id := str(proposta["clubeCompradorId"])
+	var comprador := GeradorMundo.clube_do_mundo(carreira["mundo"], comprador_id)
+	var chances := chances_contraproposta(carreira, proposta, valor_pedido)
+	var tentativas := int(proposta.get("tentativas", 0)) + 1
+	proposta["tentativas"] = tentativas
+	var rng := GeradorMundo.Rng.new(str(carreira["seedCarreira"]) +
+		":negociar-venda:" + proposta_id + ":" + str(valor_pedido) +
+		":" + str(tentativas))
+	if rng.proximo_double() * 100.0 < float(chances):
+		executar_transferencia(carreira, jogador, comprador_id,
+			valor_pedido, "venda_negociada")
+		return {"status": "aceita", "valor": valor_pedido,
+			"chances": chances,
+			"mensagem": "Negociação fechada: %s vendido ao %s por %s (chances eram %d%%)." % [
+				str(jogador["nome"]), str(comprador.get("nome", comprador_id)),
+				_fmt(float(valor_pedido)), chances]}
+	recusar_proposta(carreira, proposta_id)
+	Carreiras.adicionar_evento(carreira, "negociacao_recusada", {
+		"jogadorId": str(jogador["id"]),
+		"clubeCompradorId": comprador_id,
+		"valorPedido": str(valor_pedido),
+		"chances": str(chances),
+	})
+	return {"status": "recusada", "chances": chances,
+		"mensagem": "O %s recusou os %s pedidos por %s (chances de %d%%) e retirou a proposta." % [
+			str(comprador.get("nome", comprador_id)),
+			_fmt(float(valor_pedido)), str(jogador["nome"]), chances]}
+
+
+## Chances % estimadas da sua oferta de compra (p/ mostrar na ficha
+## antes de propor; a decisão segue as faixas de propor_compra).
+static func chances_compra(carreira: Dictionary, jogador: Dictionary,
+		oferta: int) -> int:
+	if jogador.is_empty() or oferta <= 0:
+		return 0
+	if float(oferta) >= multa_de(jogador):
+		return 100
+	var pedido := preco_pedido(carreira, jogador)
+	if float(oferta) >= pedido:
+		return 100
+	var razao := float(oferta) / maxf(0.1, pedido)
+	if razao >= 0.78:
+		return clampi(int(roundf(45.0 + (razao - 0.78) * 250.0)), 45, 99)
+	return clampi(int(roundf(razao * 45.0)), 0, 44)
+
+
 # ---------- Semana do mercado: IA transfere + propostas ----------
 
 ## Chamado ao jogar a rodada (antes das partidas, p/ reforço já jogar).

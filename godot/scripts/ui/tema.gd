@@ -8,12 +8,14 @@ extends RefCounted
 # ação principal, amarelo só p/ alerta, azul p/ navegação, tabelas
 # com faixas claras e cabeçalho escuro, ícones desenhados em código.
 
-const FUNDO := Color("08121f")
-const FUNDO_2 := Color("0e2036")
-# cartão bem distinto do fundo (feedback do Davi: eram iguais)
-const CARTAO := Color("1e4066")
-const CARTAO_CLARO := Color("2a5280")
-const BORDA := Color("4d7296")
+# fundo bem escuro e cartões em gradiente translúcido por cima
+# (feedback do Davi no Lote 6, como no WSC: contraste claro entre
+# fundo e cartão; antes as cores eram muito parecidas)
+const FUNDO := Color("040a14")
+const FUNDO_2 := Color("0a1830")
+const CARTAO := Color(0.13, 0.27, 0.45, 0.88)
+const CARTAO_CLARO := Color(0.20, 0.38, 0.60, 0.92)
+const BORDA := Color("5d84ad")
 const TEXTO := Color("f2f6fb")
 # rótulos clareados: o cinza-azulado tinha pouco contraste no escuro
 const TEXTO_SUAVE := Color("c7d7e8")
@@ -107,10 +109,63 @@ static func titulo(texto: String, tamanho: int = 30) -> Label:
 	return rotulo(texto, tamanho, TEXTO, true)
 
 
+## Cartão em gradiente translúcido desenhado em código (Lote 6):
+## claro no topo, escurecendo p/ baixo, sobre o fundo bem escuro —
+## contraste claro entre fundo e cartão, como pediu o Davi.
+class CartaoGradiente:
+	extends PanelContainer
+
+	func _init() -> void:
+		var vazio := StyleBoxEmpty.new()
+		vazio.content_margin_left = 16
+		vazio.content_margin_right = 16
+		vazio.content_margin_top = 10
+		vazio.content_margin_bottom = 10
+		add_theme_stylebox_override("panel", vazio)
+
+	func _draw() -> void:
+		var raio := 16.0
+		var topo := Color(0.23, 0.43, 0.67, 0.95)
+		var base := Color(0.07, 0.16, 0.30, 0.92)
+		# sombra suave
+		draw_rect(Rect2(2, 5, size.x - 2, size.y - 3),
+			Color(0, 0, 0, 0.35))
+		var faixas := 28
+		for i in faixas:
+			var t := float(i) / float(faixas - 1)
+			var y := size.y * t
+			var altura_faixa := size.y / float(faixas) + 1.0
+			# recorte dos cantos arredondados
+			var recorte := 0.0
+			var dist_canto := minf(y + altura_faixa / 2.0,
+				size.y - (y + altura_faixa / 2.0))
+			if dist_canto < raio:
+				recorte = raio - sqrt(maxf(0.0,
+					raio * raio - pow(raio - dist_canto, 2.0)))
+			draw_rect(Rect2(recorte, y, size.x - recorte * 2.0,
+				altura_faixa), topo.lerp(base, t))
+		# borda
+		var cor_borda := Tema.BORDA
+		draw_line(Vector2(raio, 0.75), Vector2(size.x - raio, 0.75),
+			cor_borda, 1.5)
+		draw_line(Vector2(raio, size.y - 0.75),
+			Vector2(size.x - raio, size.y - 0.75), cor_borda, 1.5)
+		draw_line(Vector2(0.75, raio), Vector2(0.75, size.y - raio),
+			cor_borda, 1.5)
+		draw_line(Vector2(size.x - 0.75, raio),
+			Vector2(size.x - 0.75, size.y - raio), cor_borda, 1.5)
+		draw_arc(Vector2(raio, raio), raio - 0.75, PI, PI * 1.5, 16,
+			cor_borda, 1.5)
+		draw_arc(Vector2(size.x - raio, raio), raio - 0.75, PI * 1.5,
+			TAU, 16, cor_borda, 1.5)
+		draw_arc(Vector2(size.x - raio, size.y - raio), raio - 0.75,
+			0, PI * 0.5, 16, cor_borda, 1.5)
+		draw_arc(Vector2(raio, size.y - raio), raio - 0.75, PI * 0.5,
+			PI, 16, cor_borda, 1.5)
+
+
 static func cartao() -> PanelContainer:
-	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", estilo_caixa(CARTAO, 16))
-	return p
+	return CartaoGradiente.new()
 
 
 static func formatar_dinheiro(milhoes: float) -> String:
@@ -541,7 +596,7 @@ class Icone:
 					var ang := -PI / 2.0 + TAU * float(i) / 10.0
 					var raio := r if i % 2 == 0 else r * 0.45
 					pontos.append(c + Vector2(cos(ang), sin(ang)) * raio)
-				draw_colored_polygon(pontos, OURO)
+				draw_colored_polygon(pontos, OURO if cor == Tema.ACENTO_CLARO else cor)
 			"medalha":
 				draw_colored_polygon(PackedVector2Array([
 					c + Vector2(-r * 0.55, -r), c + Vector2(-r * 0.1, -r),
@@ -578,6 +633,34 @@ class Icone:
 					var x := c.x + (float(i) - 1.0) * r * 0.62
 					draw_rect(Rect2(Vector2(x - r * 0.2, base_y - altura),
 						Vector2(r * 0.4, altura)), cor)
+			"olheiro":
+				# lupa de observação
+				draw_arc(c + Vector2(-r * 0.22, -r * 0.22), r * 0.62,
+					0, TAU, 40, cor, 4.0)
+				draw_circle(c + Vector2(-r * 0.22, -r * 0.22), r * 0.5,
+					Color(0.65, 0.85, 1.0, 0.25))
+				draw_line(c + Vector2(r * 0.25, r * 0.25),
+					c + Vector2(r * 0.85, r * 0.85), cor, 6.0)
+				draw_circle(c + Vector2(-r * 0.22, -r * 0.22), r * 0.14, cor)
+			"academia":
+				# prédio da base com bandeirinha
+				var predio := Rect2(c + Vector2(-r * 0.85, -r * 0.25),
+					Vector2(r * 1.7, r * 1.15))
+				draw_rect(predio, cor)
+				draw_colored_polygon(PackedVector2Array([
+					c + Vector2(-r, -r * 0.25), c + Vector2(0, -r * 0.95),
+					c + Vector2(r, -r * 0.25)]), cor.darkened(0.25))
+				draw_line(c + Vector2(0, -r * 0.95), c + Vector2(0, -r * 1.25),
+					cor, 3.0)
+				draw_colored_polygon(PackedVector2Array([
+					c + Vector2(0, -r * 1.25), c + Vector2(r * 0.5, -r * 1.1),
+					c + Vector2(0, -r * 0.95)]), OURO)
+				for janela_i in 3:
+					draw_rect(Rect2(c + Vector2(
+						-r * 0.62 + float(janela_i) * r * 0.48, r * 0.05),
+						Vector2(r * 0.3, r * 0.38)), Color.WHITE)
+				draw_rect(Rect2(c + Vector2(-r * 0.16, r * 0.42),
+					Vector2(r * 0.32, r * 0.48)), cor.darkened(0.35))
 			_:
 				draw_circle(c, r * 0.7, cor)
 

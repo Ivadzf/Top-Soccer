@@ -4,8 +4,8 @@ extends RefCounted
 # Save em 3 slots, JSON em user://saves/. Escrita segura: grava .tmp,
 # mantém .bak da versão anterior e só então move para o definitivo.
 # Se o definitivo corromper, a leitura cai para o backup.
-# Formato v6 (Lote 5: notas/MVP, prêmios históricos, coeficientes);
-# saves v1–v5 migram na leitura.
+# Formato v7 (Lote 6: olheiros, academia, nível de treinamento);
+# saves v1–v6 migram na leitura.
 
 const TOTAL_SLOTS := 3
 const PASTA := "user://saves"
@@ -106,7 +106,8 @@ static func primeiro_slot_livre() -> int:
 
 # JSON devolve números como float: volta os campos inteiros p/ int.
 static func _normalizar(c: Dictionary) -> void:
-	for campo in ["versao", "slot", "temporada", "semana", "orcamento", "moral"]:
+	for campo in ["versao", "slot", "temporada", "semana", "orcamento",
+			"moral", "nivelTreinamento"]:
 		if c.has(campo):
 			c[campo] = int(c[campo])
 	var mundo: Dictionary = c.get("mundo", {})
@@ -168,6 +169,33 @@ static func _normalizar(c: Dictionary) -> void:
 		proposta["temporada"] = int(proposta.get("temporada", 0))
 		proposta["semana"] = int(proposta.get("semana", 0))
 		proposta["expiraSemana"] = int(proposta.get("expiraSemana", 0))
+	for olheiro in c.get("olheiros", []):
+		for campo_ol in ["idade", "avaliacaoPotencial", "jovens",
+				"experiencia", "salario", "relatorioTemporada",
+				"relatorioSemana"]:
+			olheiro[campo_ol] = int(olheiro.get(campo_ol, 0))
+		var missao: Dictionary = olheiro.get("missao", {})
+		for campo_mi in ["idadeMax", "gerMin", "potencialMin",
+				"duracao", "semanasRestantes"]:
+			if missao.has(campo_mi):
+				missao[campo_mi] = int(missao[campo_mi])
+		for entrada in olheiro.get("ultimoRelatorio", []):
+			for campo_en in ["idade", "ger", "potencialMin", "potencialMax"]:
+				entrada[campo_en] = int(entrada.get(campo_en, 0))
+			entrada["valor"] = float(entrada.get("valor", 0.0))
+	var academia_save: Dictionary = c.get("academia", {})
+	if not academia_save.is_empty():
+		academia_save["nivel"] = int(academia_save.get("nivel", 1))
+		academia_save["ultimaFornada"] = int(
+			academia_save.get("ultimaFornada", 0))
+		for promessa in academia_save.get("promessas", []):
+			for campo_pr in ["idade", "ger", "potencial", "custoContrato"]:
+				promessa[campo_pr] = int(promessa.get(campo_pr, 0))
+			promessa["valor"] = float(promessa.get("valor", 0.0))
+			promessa["progresso"] = float(promessa.get("progresso", 0.0))
+			for chave_at in promessa.get("atributos", {}):
+				promessa["atributos"][chave_at] = int(
+					promessa["atributos"][chave_at])
 	for jogador_id in c.get("treinos", {}):
 		var treino: Dictionary = c["treinos"][jogador_id]
 		treino["progresso"] = float(treino.get("progresso", 0.0))
@@ -201,6 +229,9 @@ static func _migrar_se_preciso(c: Dictionary) -> bool:
 	# v6 (Lote 5): notas/MVP zerados, coeficientes iniciais = força do
 	# país, histórico de campeões reconstruído dos eventos quando dá
 	Premios.reparar(c)
+	# v7 (Lote 6): 1 olheiro inicial, academia nível 1 vazia
+	# (fornada liberada), nível de treinamento pela força do clube
+	Estrutura.reparar(c)
 	c["versao"] = Carreiras.VERSAO_SAVE
 	if versao_arquivo < Carreiras.VERSAO_SAVE:
 		Carreiras.adicionar_evento(c, "save_migrado", {

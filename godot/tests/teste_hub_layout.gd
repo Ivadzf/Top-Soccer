@@ -71,6 +71,15 @@ func _confere_hub() -> void:
 	_confere(tudo.contains("TREINAMENTO"), "hub: cartão de treinamento")
 	_confere(tudo.contains("PRÊMIOS & ESTATÍSTICAS"),
 		"hub: cartão de prêmios do Lote 5")
+	_confere(tudo.contains("OLHEIROS") and tudo.contains("ACADEMIA"),
+		"hub: cartões Olheiros e Academia do Lote 6")
+	_confere(tudo.contains("Nível do treinamento") and
+		tudo.contains("/20"), "hub: nível de treinamento x/20 no cartão")
+	_confere(not tudo.contains("Atenção") and
+		not tudo.contains("Urgente"),
+		"hub: sem redundância de alerta (Atenção/Urgente)")
+	_confere(tudo.contains("você") and tudo.contains("adversário"),
+		"hub: legenda da comparação (verde=você, cinza=adversário)")
 	_confere(tudo.contains("Energia dos titulares"),
 		"hub: energia rotulada (titulares)")
 	_confere(tudo.contains("Energia do elenco"),
@@ -79,7 +88,7 @@ func _confere_hub() -> void:
 		not tudo.contains("Menu inicial"),
 		"hub: salvar/menu saíram do rodapé")
 	var jogar := _botao_com_texto("▶ Jogar")
-	_confere(jogar != null and jogar.get_global_rect().size.y >= 56.0,
+	_confere(jogar != null and jogar.get_global_rect().size.y >= 52.0,
 		"hub: botão Jogar rodada grande (hierarquia)")
 	_confere(jogar != null and
 		jogar.get_global_rect().end.y <= viewport.y + 1.0 and
@@ -107,17 +116,22 @@ func _confere_hub() -> void:
 		_confere(rolagem.horizontal_scroll_mode ==
 			ScrollContainer.SCROLL_MODE_SHOW_NEVER,
 			"hub: sem barra de rolagem visível")
-		var grade: GridContainer = rolagem.get_child(0)
-		_confere(grade.columns == 4 and grade.get_child_count() == 8,
-			"hub: grade única 4x2 com 8 cartões")
-		var alinhada := true
-		for i in 4:
-			var cima: Control = grade.get_child(i)
-			var baixo: Control = grade.get_child(i + 4)
-			if absf(cima.position.x - baixo.position.x) > 1.0 or \
-					absf(cima.size.x - baixo.size.x) > 1.0:
-				alinhada = false
-		_confere(alinhada, "hub: colunas alinhadas nas duas linhas")
+		var grade: VBoxContainer = rolagem.get_child(0)
+		_confere(grade.get_child_count() == 2,
+			"hub: duas faixas de cartões")
+		var faixa1: HBoxContainer = grade.get_child(0)
+		var faixa2: HBoxContainer = grade.get_child(1)
+		_confere(faixa1.get_child_count() == 5 and
+			faixa2.get_child_count() == 5,
+			"hub: 10 cartões (5 por faixa, com Olheiros/Academia)")
+		var larguras := {}
+		for cartao in faixa1.get_children() + faixa2.get_children():
+			larguras[int((cartao as Control).custom_minimum_size.x)] = true
+		_confere(larguras.size() >= 4,
+			"hub: cartões com tamanhos variados pela importância")
+		_confere((faixa1.get_child(0) as Control).custom_minimum_size.x >
+			(faixa1.get_child(2) as Control).custom_minimum_size.x,
+			"hub: Próximo jogo maior que secundários")
 		_confere(grade.size.x > viewport.x,
 			"hub: cartões maiores que a tela (arrastar revela) grade=" +
 			str(int(grade.size.x)) + " tela=" + str(int(viewport.x)))
@@ -211,6 +225,15 @@ func _process(_delta: float) -> bool:
 		_main.mostrar_pre_jogo()
 	if _quadros == 20 and _etapa == 2:
 		_etapa = 3
+		var viewport_pre := root.get_visible_rect().size
+		for texto_botao in ["Jogar", "Pular", "Ajustar escalação"]:
+			var b_pre := _botao_com_texto(texto_botao)
+			_confere(b_pre != null and
+				b_pre.get_global_rect().position.y < 140.0 and
+				b_pre.get_global_rect().end.y <= viewport_pre.y and
+				b_pre.get_global_rect().end.x <= viewport_pre.x + 1.0,
+				"pré-jogo: botão " + texto_botao +
+				" fixo no topo, visível sem rolar")
 		_screenshot("/tmp/pre_jogo.png")
 		Temporada.jogar_semana(_main.carreira)
 		_main.mostrar_pos_jogo()

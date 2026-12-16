@@ -9,7 +9,7 @@ datapacks).
 No repositório `Ivadzf/Top-Soccer` este projeto mora na pasta `godot/`
 (o Kotlin fica na raiz por enquanto).
 
-## O que já tem (Lotes 1–5: gestão, mercado, vida do elenco, prêmios)
+## O que já tem (Lotes 1–6: gestão, mercado, vida do elenco, prêmios, olheiros/academia)
 
 - Tela inicial com **3 slots** de save (continuar/nova/apagar)
 - Nova carreira: país → clube (GER médio + orçamento)
@@ -111,14 +111,44 @@ No repositório `Ivadzf/Top-Soccer` este projeto mora na pasta `godot/`
   enquanto); **sala de troféus + dominação** (% de países e por
   continente) e **perfil do técnico** (temporadas, J/V/E/D, GF/GS,
   títulos, aproveitamento) derivados dos eventos
+- **Olheiros e academia (Lote 6)**: **olheiros contratáveis** (máx. 5)
+  com avaliação de potencial/olho p/ jovens/experiência (1–20),
+  rede de observação em estrelas, **missões configuráveis** (tipo
+  região/próximo adversário/livre, posição, região, perfil
+  normal/caça-joias/pechincha/substituto, idade máx., GER/potencial
+  mínimos, duração 1–4 semanas, renova sozinha) e **relatórios
+  semanais** com potencial em **faixa** (sempre contém o real;
+  olheiro melhor = faixa mais estreita), clicáveis p/ a ficha;
+  salário por temporada (sem orçamento na virada, o olheiro sai);
+  **academia juvenil** nível 1–20 melhorável com custo crescente,
+  vagas 4 + nível/2, **fornada por temporada** de promessas 15–18
+  anos (GER/potencial em faixa/foco de atributo), evolução semanal,
+  **promover** ao elenco pagando contrato ou **dispensar** (20 anos
+  sem promover sai na virada); **nível de treinamento** 1–20
+  melhorável que acelera treino individual e conversor (nível 10 =
+  ritmo de antes, 20 = 1,3×); tudo debita do orçamento, vira evento
+  e notícia. Cards Olheiros/Academia no hub e nível x/20 no card
+  Treinamento
+- **Correções do feedback do Lote 5**: pré-jogo com **botões fixos
+  no topo** (Jogar/Pular/Ajustar sempre visíveis, escalações rolando
+  embaixo — antes o Jogar ficava fora da tela), **negociar venda**
+  contrapropondo em passos com **chances %** verde/amarelo/vermelho
+  (recusou, a proposta cai; compra mostra chances na ficha),
+  redundância de alertas removida, comparação com tolerância
+  (<1 ponto = empate cinza) e legenda você/adversário, calendário
+  começando após o próximo jogo (competição no título, selo só
+  "Fora"), cartões do hub com **tamanhos variados pela importância**
+  em duas faixas com arrasto lateral livre, fundo bem escuro e
+  cartões em **gradiente translúcido** desenhados em código
 - Save JSON em `user://saves/` com escrita segura (`.tmp` → `.bak` →
   definitivo, fallback p/ backup) e registro de eventos desde o dia 1;
-  formato v6 (saves v1–v5 migram na leitura: escalação padrão dos
+  formato v7 (saves v1–v6 migram na leitura: escalação padrão dos
   melhores, treinos vazios, multa calculada, empréstimos vazios,
   energia cheia, sem lesão/suspensão, tática padrão, notas/MVP
   zerados, coeficientes iniciais = força do país, histórico de
-  campeões reconstruído dos eventos e temporada já encerrada
-  fecha os prêmios na migração)
+  campeões reconstruído dos eventos, temporada já encerrada fecha
+  os prêmios na migração, 1 olheiro inicial, academia nível 1 vazia
+  com fornada liberada e nível de treinamento pela força do clube)
 
 ## Estrutura
 
@@ -134,6 +164,7 @@ scripts/
   estado/mercado.gd       janela, negociação/multa, empréstimos, IA, histórico
   estado/vida.gd          energia, lesões, cartões, eventos, tática (4.5)
   estado/premios.gd       nota/MVP, seleção, prêmios, histórico, coeficientes, troféus (5)
+  estado/estrutura.gd     olheiros/missões/relatórios, academia/fornada, nível de treinamento (6)
   estado/temporada.gd     calendário, simulação, tabela, virada
   estado/save_manager.gd  slots JSON com escrita segura
   ui/tema.gd              tema visual + escudo gerado por cores
@@ -145,6 +176,8 @@ tests/teste_lote3.gd      gestão: formações/troca/A-B/treino/migração
 tests/teste_lote4.gd      mercado: filtros/negociação/empréstimo/IA/histórico
 tests/teste_lote45.gd     vida do elenco: energia/lesão/cartão/eventos/migração
 tests/teste_lote5.gd      prêmios: nota/MVP/seleção/histórico/coeficientes/migração v5→v6
+tests/teste_lote6.gd      olheiros/academia/treinamento/negociação com chances/migração v6→v7
+tests/teste_base_layout.gd layout olheiros/academia/treinamento/propostas/negociar (+screenshots)
 tests/teste_hub_layout.gd layout hub (grade/arrasto/menu)/pré-jogo/pós-jogo (+screenshots)
 tests/teste_premios_layout.gd layout cerimônia/prêmios/estatísticas/coeficientes/histórico/troféus
 tests/teste_mercado_layout.gd layout mercado/transferências (+screenshot)

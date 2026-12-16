@@ -501,6 +501,13 @@ static func semanas_conversao(jogador: Dictionary, alvo: String) -> int:
 	return 3 + penalidade(jogador, alvo)
 
 
+## Fator do nível de treinamento do clube (Lote 6): nível 10 = 1,0
+## (ritmo de antes), 20 = 1,3, 1 = 0,73. Acelera atributo e conversão.
+static func fator_nivel_treinamento(carreira: Dictionary) -> float:
+	return 0.7 + float(clampi(int(carreira.get("nivelTreinamento", 10)),
+		1, 20)) * 0.03
+
+
 ## Progresso de uma semana de treino p/ todos os focos. Chamado ao jogar
 ## a rodada; grava o resumo em carreira["resumoTreinoSemana"].
 static func processar_treino_semanal(carreira: Dictionary) -> Array:
@@ -517,7 +524,8 @@ static func processar_treino_semanal(carreira: Dictionary) -> Array:
 		if str(treino["tipo"]) == "atributo":
 			var atributo := str(treino["alvo"])
 			var margem: int = int(jogador["potencial"]) - int(jogador["ger"])
-			var ritmo := 0.34 * fator * (1.0 if margem > 0 else 0.45)
+			var ritmo := 0.34 * fator * fator_nivel_treinamento(carreira) * \
+				(1.0 if margem > 0 else 0.45)
 			treino["progresso"] = float(treino["progresso"]) + ritmo
 			while float(treino["progresso"]) >= 1.0:
 				treino["progresso"] = float(treino["progresso"]) - 1.0
@@ -546,7 +554,8 @@ static func processar_treino_semanal(carreira: Dictionary) -> Array:
 			var alvo := str(treino["alvo"])
 			var semanas := semanas_conversao(jogador, alvo)
 			treino["progresso"] = float(treino["progresso"]) + \
-				100.0 / float(semanas) * (0.55 + 0.45 * fator)
+				100.0 / float(semanas) * (0.55 + 0.45 * fator) * \
+				fator_nivel_treinamento(carreira)
 			if float(treino["progresso"]) >= 100.0:
 				var antiga := str(jogador["posicao"])
 				jogador["posicaoSecundaria"] = antiga
