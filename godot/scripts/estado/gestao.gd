@@ -137,8 +137,12 @@ static func penalidade(jogador: Dictionary, posicao_escalada: String) -> int:
 	return 9
 
 
+## GER efetivo = GER − penalidade de posição − penalidade de cansaço
+## (Lote 4.5: energia baixa derruba o rendimento em campo).
 static func ger_efetivo(jogador: Dictionary, posicao_escalada: String) -> int:
-	return maxi(30, int(jogador.get("ger", 0)) - penalidade(jogador, posicao_escalada))
+	return maxi(30, int(jogador.get("ger", 0)) -
+		penalidade(jogador, posicao_escalada) -
+		Vida.penalidade_cansaco(jogador))
 
 
 static func jogador_do_elenco(elenco: Array, jogador_id: String) -> Dictionary:
@@ -151,7 +155,21 @@ static func jogador_do_elenco(elenco: Array, jogador_id: String) -> Dictionary:
 # Escolhe os 11: primeiro quem é da posição natural do slot (melhor GER),
 # depois completa os slots vagos pelo melhor GER efetivo. Sem isso o
 # guloso slot-a-slot roubava jogador de outro slot e escalava vários
-# fora de posição mesmo havendo naturais no banco.
+# fora de posição mesmo havendo naturais no banco. Lote 4.5: lesionado/
+# suspenso só entra se não houver 11 disponíveis (elenco curto), e o
+# cansaço pesa extra na escolha — é o que faz a IA rodar o elenco.
+static func montar_ids(candidatos: Array, formacao: String) -> Array:
+	return _montar_ids(candidatos, formacao)
+
+
+static func _pontuacao_escolha(jogador: Dictionary, posicao_slot: String) -> float:
+	var pontos := float(ger_efetivo(jogador, posicao_slot))
+	pontos -= maxf(0.0, 75.0 - float(Vida.energia_de(jogador))) * 0.12
+	if not Vida.disponivel(jogador):
+		pontos -= 100.0
+	return pontos
+
+
 static func _montar_ids(candidatos: Array, formacao: String) -> Array:
 	var lista_slots := slots(formacao)
 	var ids: Array = []
@@ -164,12 +182,12 @@ static func _montar_ids(candidatos: Array, formacao: String) -> Array:
 				continue
 			var posicao_slot := str(lista_slots[i]["posicao"])
 			var melhor: Dictionary = {}
-			var melhor_ger := -1
+			var melhor_ger := -1000.0
 			for j in restantes:
 				if passada == 0 and str(j["posicao"]) != posicao_slot and \
 						str(j.get("posicaoSecundaria", "")) != posicao_slot:
 					continue
-				var ger := ger_efetivo(j, posicao_slot)
+				var ger := _pontuacao_escolha(j, posicao_slot)
 				if ger > melhor_ger or (ger == melhor_ger and
 						not melhor.is_empty() and int(j["ger"]) > int(melhor["ger"])):
 					melhor = j
@@ -219,6 +237,12 @@ static func reparar(carreira: Dictionary) -> void:
 			formacao = FORMACAO_PADRAO
 		carreira["escalacao"] = escalacao_padrao(
 			carreira["mundo"], str(carreira["clubeId"]), formacao)
+	else:
+		# Lote 4.5: titular lesionado/suspenso sai e entra o melhor
+		# reserva disponível (se houver; elenco curto mantém quem tem)
+		var reparados := _reparar_ids(carreira, carreira["escalacao"], true)
+		if reparados.size() == 11:
+			carreira["escalacao"]["titulares"] = reparados
 	# escalações salvas: repara ids que saíram do elenco (aposentadoria)
 	for chave in carreira["escalacoesSalvas"].keys():
 		var salva: Dictionary = carreira["escalacoesSalvas"][chave]
@@ -237,8 +261,11 @@ static func reparar(carreira: Dictionary) -> void:
 
 
 # Mantém os ids ainda válidos nos seus slots e completa os vagos com os
-# melhores restantes. Retorna [] se nem a formação presta.
-static func _reparar_ids(carreira: Dictionary, escalacao: Dictionary) -> Array:
+# melhores restantes. Com `trocar_indisponiveis`, titular lesionado/
+# suspenso também sai do slot (só p/ a escalação atual; as salvas A/B
+# guardam o time original). Retorna [] se nem a formação presta.
+static func _reparar_ids(carreira: Dictionary, escalacao: Dictionary,
+		trocar_indisponiveis: bool = false) -> Array:
 	var formacao := str(escalacao.get("formacao", ""))
 	if not FORMACOES.has(formacao):
 		return []
@@ -249,8 +276,9 @@ static func _reparar_ids(carreira: Dictionary, escalacao: Dictionary) -> Array:
 	var usados: Dictionary = {}
 	for i in 11:
 		var id := str(antigos[i]) if i < antigos.size() else ""
-		if id != "" and not usados.has(id) and \
-				not jogador_do_elenco(elenco, id).is_empty():
+		var jogador_atual := jogador_do_elenco(elenco, id) if id != "" else {}
+		if id != "" and not usados.has(id) and not jogador_atual.is_empty() and \
+				(not trocar_indisponiveis or Vida.disponivel(jogador_atual)):
 			ids.append(id)
 			usados[id] = true
 		else:
@@ -264,13 +292,17 @@ static func _reparar_ids(carreira: Dictionary, escalacao: Dictionary) -> Array:
 		if ids[i] != "":
 			continue
 		var melhor: Dictionary = {}
-		var melhor_ger := -1
+		var melhor_ger := -1000.0
 		for j in restantes:
-			var ger := ger_efetivo(j, str(lista_slots[i]["posicao"]))
+			var ger := _pontuacao_escolha(j, str(lista_slots[i]["posicao"]))
 			if ger > melhor_ger:
 				melhor = j
 				melhor_ger = ger
 		if melhor.is_empty():
+			# sem reserva p/ completar: devolve os antigos (elenco curto
+			# joga com quem tem, mesmo indisponível)
+			if trocar_indisponiveis and antigos.size() == 11:
+				return antigos.duplicate()
 			return []
 		ids[i] = str(melhor["id"])
 		restantes.erase(melhor)
@@ -292,6 +324,8 @@ static func titulares_escalados(carreira: Dictionary) -> Array:
 		copia["_posicaoEscalada"] = str(lista_slots[i]["posicao"])
 		copia["_gerEfetivo"] = ger_efetivo(jogador, str(lista_slots[i]["posicao"]))
 		copia["_numero"] = int(lista_slots[i]["numero"])
+		copia["_energia"] = Vida.energia_de(jogador)
+		copia["_disponivel"] = Vida.disponivel(jogador)
 		titulares.append(copia)
 	return titulares
 
@@ -306,6 +340,10 @@ static func reservas(carreira: Dictionary) -> Array:
 	lista.sort_custom(func(x: Dictionary, y: Dictionary) -> bool:
 		var ox := int(GeradorMundo.ORDEM_POSICAO.get(x["posicao"], 9)) * 100 - int(x["ger"])
 		var oy := int(GeradorMundo.ORDEM_POSICAO.get(y["posicao"], 9)) * 100 - int(y["ger"])
+		if not Vida.disponivel(x):
+			ox += 10000
+		if not Vida.disponivel(y):
+			oy += 10000
 		return ox < oy)
 	return lista
 
@@ -323,7 +361,10 @@ static func resumo_escalacao(carreira: Dictionary) -> Dictionary:
 		var setor := str(lista_slots[i]["setor"])
 		somas[setor] = float(somas[setor]) + ger
 		contagens[setor] = int(contagens[setor]) + 1
-	var resumo := {"ger": total / float(maxi(1, titulares.size()))}
+	var resumo := {
+		"ger": total / float(maxi(1, titulares.size())),
+		"energia": Vida.energia_media(titulares),
+	}
 	for setor in somas:
 		resumo[setor] = float(somas[setor]) / float(maxi(1, int(contagens[setor])))
 	return resumo
@@ -339,7 +380,8 @@ static func trocar(carreira: Dictionary, indice_slot: int, reserva_id: String) -
 		return false
 	var elenco := GeradorMundo.elenco_do_mundo(
 		carreira["mundo"], str(carreira["clubeId"]))
-	if jogador_do_elenco(elenco, reserva_id).is_empty():
+	var reserva := jogador_do_elenco(elenco, reserva_id)
+	if reserva.is_empty() or not Vida.disponivel(reserva):
 		return false
 	titulares[indice_slot] = reserva_id
 	return true
@@ -468,8 +510,8 @@ static func processar_treino_semanal(carreira: Dictionary) -> Array:
 		carreira["mundo"], str(carreira["clubeId"]))
 	for jogador_id in carreira["treinos"].keys():
 		var jogador := jogador_do_elenco(elenco, str(jogador_id))
-		if jogador.is_empty():
-			continue
+		if jogador.is_empty() or Vida.esta_lesionado(jogador):
+			continue # lesionado trata, não treina (Lote 4.5)
 		var treino: Dictionary = carreira["treinos"][jogador_id]
 		var fator := _fator_idade(int(jogador["idade"]))
 		if str(treino["tipo"]) == "atributo":

@@ -26,6 +26,9 @@ const BASE_POSICAO: Dictionary = {
 
 var _partida: Dictionary = {}
 var _gols: Array = []
+var _cartoes: Array = []
+var _proximo_cartao: int = 0
+var _expulsos: Dictionary = {}
 var _mandante: Dictionary = {}
 var _visitante: Dictionary = {}
 var _jogadores: Array = [] # {dados, casa: bool, base: Vector2, pos: Vector2, fase: float}
@@ -51,6 +54,7 @@ var _botoes_velocidade: Array = []
 func configurar(detalhe: Dictionary, carreira: Dictionary) -> void:
 	_partida = detalhe["partida"]
 	_gols = detalhe["gols"]
+	_cartoes = detalhe.get("cartoes", [])
 	var mundo: Dictionary = carreira["mundo"]
 	_mandante = GeradorMundo.clube_do_mundo(mundo, str(_partida["mandanteId"]))
 	_visitante = GeradorMundo.clube_do_mundo(mundo, str(_partida["visitanteId"]))
@@ -118,7 +122,7 @@ func _construir_hud() -> void:
 	topo.add_child(Tema.Escudo.new(_visitante, 48))
 
 	_rotulo_relogio = Tema.titulo("0'", 26)
-	_rotulo_relogio.add_theme_color_override("font_color", Tema.ACENTO)
+	_rotulo_relogio.add_theme_color_override("font_color", Tema.ACENTO_CLARO)
 	topo.add_child(_rotulo_relogio)
 
 	_rotulo_banner = Tema.titulo("", 40)
@@ -169,6 +173,9 @@ func _pular() -> void:
 	while _proximo_gol < _gols.size():
 		_aplicar_gol(_gols[_proximo_gol], false)
 		_proximo_gol += 1
+	while _proximo_cartao < _cartoes.size():
+		_aplicar_cartao(_cartoes[_proximo_cartao], false)
+		_proximo_cartao += 1
 	_minuto = 90.0
 	_encerrar()
 
@@ -190,7 +197,20 @@ func _aplicar_gol(gol: Dictionary, mostrar_banner: bool) -> void:
 		if str(gol.get("assistenteNome", "")) != "":
 			texto += "\nassistência de " + str(gol["assistenteNome"])
 		_rotulo_banner.text = texto
+		_rotulo_banner.add_theme_color_override("font_color", Tema.OURO)
 		_banner_tempo = 2.6
+
+
+func _aplicar_cartao(cartao: Dictionary, mostrar_banner: bool) -> void:
+	if str(cartao.get("tipo", "")) == "vermelho":
+		_expulsos[str(cartao["jogadorId"])] = true
+	if mostrar_banner:
+		var icone := "🟥" if str(cartao.get("tipo", "")) == "vermelho" else "🟨"
+		_rotulo_banner.text = "%s %s %d'" % [icone, str(cartao["nome"]),
+			int(cartao["minuto"])]
+		_rotulo_banner.add_theme_color_override("font_color",
+			Tema.PERIGO if icone == "🟥" else Tema.OURO)
+		_banner_tempo = 2.0
 
 
 func _encerrar() -> void:
@@ -211,6 +231,11 @@ func _process(delta: float) -> void:
 		return
 	_minuto += delta * _velocidade * MINUTOS_POR_SEGUNDO
 	_rotulo_relogio.text = str(mini(90, int(_minuto))) + "'"
+
+	while _proximo_cartao < _cartoes.size() and \
+			float(_cartoes[_proximo_cartao]["minuto"]) <= _minuto:
+		_aplicar_cartao(_cartoes[_proximo_cartao], true)
+		_proximo_cartao += 1
 
 	while _proximo_gol < _gols.size() and \
 			float(_gols[_proximo_gol]["minuto"]) <= _minuto:
@@ -253,6 +278,8 @@ func _atualizar_bola(delta: float) -> void:
 		for i in _jogadores.size():
 			if i == _dono_bola:
 				continue
+			if _expulsos.has(str(_jogadores[i]["dados"]["id"])):
+				continue
 			if manter_posse and bool(_jogadores[i]["casa"]) != casa_posse:
 				continue
 			if str(_jogadores[i]["dados"]["posicao"]) == "GL" and _rng.randf() < 0.8:
@@ -293,6 +320,9 @@ func _para_tela(p: Vector2, campo: Rect2) -> Vector2:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Tema.FUNDO)
+	# faixa azul-marinho do placar (tema novo, Lote 4.5)
+	draw_rect(Rect2(0, 0, size.x, 72), Tema.CABECALHO_TABELA)
+	draw_rect(Rect2(0, 72, size.x, 3), Tema.ACENTO)
 	var campo := _retangulo_campo()
 	# gramado com faixas verticais alternadas
 	var faixas := 12
@@ -327,6 +357,8 @@ func _draw() -> void:
 	var raio := clampf(campo.size.y * 0.032, 13.0, 22.0)
 	var fonte := ThemeDB.fallback_font
 	for j in _jogadores:
+		if _expulsos.has(str(j["dados"]["id"])):
+			continue # expulso já saiu do campo
 		var clube: Dictionary = _mandante if bool(j["casa"]) else _visitante
 		var centro := _para_tela(j["pos"], campo)
 		var cor_clube := Color(str(clube.get("corPrincipal", "#888888")))
@@ -334,13 +366,13 @@ func _draw() -> void:
 		draw_circle(centro, raio, cor_clube)
 		draw_arc(centro, raio - 3.0, 0, TAU, 32,
 			Color(str(clube.get("corSecundaria", "#ffffff"))), 2.5)
-		draw_arc(centro, raio, 0, TAU, 32, Color("0a140d"), 4.0)
+		draw_arc(centro, raio, 0, TAU, 32, Color("06182e"), 4.0)
 		var numero := str(int(j.get("numero", 0)))
 		var tamanho_fonte := int(raio * 1.05)
 		var largura_texto := fonte.get_string_size(
 			numero, HORIZONTAL_ALIGNMENT_LEFT, -1, tamanho_fonte).x
 		var cor_numero := Color.WHITE if cor_clube.get_luminance() < 0.55 \
-			else Color("14261a")
+			else Color("10233c")
 		draw_string(fonte,
 			centro + Vector2(-largura_texto / 2.0, tamanho_fonte * 0.36),
 			numero, HORIZONTAL_ALIGNMENT_LEFT, -1, tamanho_fonte, cor_numero)

@@ -28,4 +28,4 @@ theme/default_font_multichannel_signed_distance_field=true
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
-environment/defaults/default_clear_color=Color(0.039, 0.122, 0.086, 1)
+environment/defaults/default_clear_color=Color(0.024, 0.094, 0.18, 1)

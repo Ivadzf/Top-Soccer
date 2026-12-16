@@ -1,7 +1,8 @@
 class_name Temporada
 extends RefCounted
 
-# Motor da temporada (Lote 2) — lógica pura, portada do Kotlin.
+# Motor da temporada (Lote 2 + vida do elenco do Lote 4.5) — lógica
+# pura, portada do Kotlin.
 #
 # Cada país é uma liga (2–8 clubes), turno e returno round-robin duplo
 # (ímpar = folga). A semana é global: "Jogar rodada" simula todas as
@@ -104,37 +105,50 @@ static func titulares(mundo: Dictionary, clube_id: String,
 	if not carreira.is_empty() and clube_id == str(carreira.get("clubeId", "")):
 		return Gestao.titulares_escalados(carreira)
 	var elenco := GeradorMundo.elenco_do_mundo(mundo, clube_id)
-	var escolhidos: Array = []
-	for formato in FORMACAO:
-		var da_posicao: Array = []
-		for j in elenco:
-			if j["posicao"] == formato[0]:
-				da_posicao.append(j)
-		da_posicao.sort_custom(func(x: Dictionary, y: Dictionary) -> bool:
-			return int(x["ger"]) > int(y["ger"]))
-		for i in mini(int(formato[1]), da_posicao.size()):
-			escolhidos.append(da_posicao[i])
-	if escolhidos.size() < 11:
-		var restantes: Array = []
-		for j in elenco:
-			if not escolhidos.has(j):
-				restantes.append(j)
-		restantes.sort_custom(func(x: Dictionary, y: Dictionary) -> bool:
-			return int(x["ger"]) > int(y["ger"]))
-		for i in mini(11 - escolhidos.size(), restantes.size()):
-			escolhidos.append(restantes[i])
-	# anota posição escalada/GER efetivo/número conforme os slots padrão;
-	# quem entrou fora da posição (elenco desfalcado) sofre a penalidade
+	# IA também cansa/lesiona/suspende: monta com disponíveis e o
+	# cansaço pesa na escolha (rotação de elenco, Lote 4.5)
+	var ids := Gestao.montar_ids(elenco, Gestao.FORMACAO_PADRAO)
 	var lista_slots := Gestao.slots(Gestao.FORMACAO_PADRAO)
 	var anotados: Array = []
-	for i in escolhidos.size():
-		var copia: Dictionary = escolhidos[i].duplicate()
+	for i in ids.size():
+		var jogador := Gestao.jogador_do_elenco(elenco, str(ids[i]))
+		if jogador.is_empty():
+			continue
+		var copia: Dictionary = jogador.duplicate()
 		var posicao_slot := str(lista_slots[mini(i, 10)]["posicao"])
 		copia["_posicaoEscalada"] = posicao_slot
-		copia["_gerEfetivo"] = Gestao.ger_efetivo(escolhidos[i], posicao_slot)
+		copia["_gerEfetivo"] = Gestao.ger_efetivo(jogador, posicao_slot)
 		copia["_numero"] = int(lista_slots[mini(i, 10)]["numero"])
+		copia["_energia"] = Vida.energia_de(jogador)
+		copia["_disponivel"] = Vida.disponivel(jogador)
 		anotados.append(copia)
 	return anotados
+
+
+## Força por setor de qualquer clube (pré-jogo): {ger, defesa, meio,
+## ataque, energia} a partir dos titulares que entrariam em campo.
+static func resumo_forca(carreira: Dictionary, clube_id: String) -> Dictionary:
+	var tit := titulares(carreira["mundo"], clube_id, carreira)
+	var formacao := Gestao.FORMACAO_PADRAO
+	if clube_id == str(carreira.get("clubeId", "")):
+		formacao = str(carreira["escalacao"]["formacao"])
+	var lista_slots := Gestao.slots(formacao)
+	var somas := {"defesa": 0.0, "meio": 0.0, "ataque": 0.0}
+	var contagens := {"defesa": 0, "meio": 0, "ataque": 0}
+	var total := 0.0
+	for i in tit.size():
+		var ger := float(tit[i].get("_gerEfetivo", tit[i]["ger"]))
+		total += ger
+		var setor := str(lista_slots[mini(i, 10)]["setor"])
+		somas[setor] = float(somas[setor]) + ger
+		contagens[setor] = int(contagens[setor]) + 1
+	var resumo := {
+		"ger": total / float(maxi(1, tit.size())),
+		"energia": Vida.energia_media(tit),
+	}
+	for setor in somas:
+		resumo[setor] = float(somas[setor]) / float(maxi(1, int(contagens[setor])))
+	return resumo
 
 
 static func _forca_titulares(tit: Array) -> float:
@@ -182,12 +196,22 @@ static func _sortear_ponderado(rng: GeradorMundo.Rng, candidatos: Array,
 
 static func _stats_de(carreira: Dictionary, jogador_id: String) -> Dictionary:
 	if not carreira["stats"].has(jogador_id):
-		carreira["stats"][jogador_id] = {"jogos": 0, "gols": 0, "assistencias": 0}
-	return carreira["stats"][jogador_id]
+		carreira["stats"][jogador_id] = {
+			"jogos": 0, "gols": 0, "assistencias": 0,
+			"amarelos": 0, "vermelhos": 0,
+		}
+	var st: Dictionary = carreira["stats"][jogador_id]
+	if not st.has("amarelos"):
+		st["amarelos"] = 0
+	if not st.has("vermelhos"):
+		st["vermelhos"] = 0
+	return st
 
 
-# Retorna a lista de gols [{clubeId, jogadorId, assistenteId}] da partida.
-static func _simular_partida(carreira: Dictionary, partida: Dictionary) -> Array:
+# Retorna {gols, cartoes} da partida; posse/chutes ficam gravados na
+# própria partida (pós-jogo). Mentalidade/pressão (Lote 4.5) mexem nos
+# lambdas dos dois lados; moral do elenco do jogador também.
+static func _simular_partida(carreira: Dictionary, partida: Dictionary) -> Dictionary:
 	var mundo: Dictionary = carreira["mundo"]
 	var rng := GeradorMundo.Rng.new(
 		str(carreira["seedCarreira"]) + ":t" + str(carreira["temporada"]) +
@@ -197,10 +221,46 @@ static func _simular_partida(carreira: Dictionary, partida: Dictionary) -> Array
 	var tit_v := titulares(mundo, str(partida["visitanteId"]), carreira)
 	var diferenca: float = _forca_titulares(tit_m) - _forca_titulares(tit_v)
 
-	var lambda_m: float = minf(3.8, maxf(0.15, 1.35 + diferenca * 0.06 + 0.25))
-	var lambda_v: float = minf(3.8, maxf(0.12, 1.10 - diferenca * 0.06))
+	var tatica_m := Vida.tatica_clube(carreira, str(partida["mandanteId"]))
+	var tatica_v := Vida.tatica_clube(carreira, str(partida["visitanteId"]))
+	var fatores_m := Vida.fatores_tatica(tatica_m)
+	var fatores_v := Vida.fatores_tatica(tatica_v)
+	var moral_fator_m := 1.0
+	var moral_fator_v := 1.0
+	if str(partida["mandanteId"]) == str(carreira["clubeId"]):
+		moral_fator_m = 1.0 + float(carreira.get("moral", 0)) * 0.012
+	if str(partida["visitanteId"]) == str(carreira["clubeId"]):
+		moral_fator_v = 1.0 + float(carreira.get("moral", 0)) * 0.012
+
+	var lambda_m: float = minf(3.9, maxf(0.15,
+		(1.35 + diferenca * 0.06 + 0.25) *
+		float(fatores_m["ataque"]) * float(fatores_v["exposicao"]) *
+		moral_fator_m))
+	var lambda_v: float = minf(3.9, maxf(0.12,
+		(1.10 - diferenca * 0.06) *
+		float(fatores_v["ataque"]) * float(fatores_m["exposicao"]) *
+		moral_fator_v))
 	partida["golsMandante"] = _poisson(rng, lambda_m)
 	partida["golsVisitante"] = _poisson(rng, lambda_v)
+
+	# posse e chutes derivados da força/tática (estatística pós-jogo)
+	var posse_m := clampf(50.0 + diferenca * 0.9 +
+		(3.0 if str(tatica_m["pressao"]) == "alta" else
+		-2.0 if str(tatica_m["pressao"]) == "baixa" else 0.0) -
+		(3.0 if str(tatica_v["pressao"]) == "alta" else
+		-2.0 if str(tatica_v["pressao"]) == "baixa" else 0.0) +
+		(rng.proximo_double() * 10.0 - 5.0), 28.0, 72.0)
+	partida["posseMandante"] = int(roundf(posse_m))
+	partida["chutesMandante"] = maxi(int(partida["golsMandante"]),
+		int(roundf(lambda_m * 5.2 + rng.proximo_double() * 5.0)))
+	partida["chutesVisitante"] = maxi(int(partida["golsVisitante"]),
+		int(roundf(lambda_v * 5.2 + rng.proximo_double() * 5.0)))
+	partida["chutesGolMandante"] = clampi(
+		int(partida["golsMandante"]) + rng.proximo_int(4),
+		int(partida["golsMandante"]), int(partida["chutesMandante"]))
+	partida["chutesGolVisitante"] = clampi(
+		int(partida["golsVisitante"]) + rng.proximo_int(4),
+		int(partida["golsVisitante"]), int(partida["chutesVisitante"]))
 
 	for j in tit_m + tit_v:
 		_stats_de(carreira, str(j["id"]))["jogos"] = int(_stats_de(carreira, str(j["id"]))["jogos"]) + 1
@@ -217,7 +277,13 @@ static func _simular_partida(carreira: Dictionary, partida: Dictionary) -> Array
 		"golsMandante": str(partida["golsMandante"]),
 		"golsVisitante": str(partida["golsVisitante"]),
 	})
-	return gols
+	# energia gasta, cartões e lesões dos titulares (Lote 4.5)
+	var vida := Vida.processar_partida(carreira, partida, tit_m, tit_v, rng)
+	var titulares_ids: Array = []
+	for j in tit_m + tit_v:
+		titulares_ids.append(str(j["id"]))
+	return {"gols": gols, "cartoes": vida["cartoes"],
+		"titularesIds": titulares_ids}
 
 
 static func _registrar_gols(carreira: Dictionary, partida: Dictionary, tit: Array,
@@ -259,20 +325,36 @@ static func _registrar_gols(carreira: Dictionary, partida: Dictionary, tit: Arra
 
 
 ## Simula a semana atual em TODAS as ligas e avança o calendário.
-## Retorna {partidas: [...], detalhe_usuario: {partida, gols:[...com minuto]}}
-## (detalhe vazio se o clube do jogador não jogou nesta semana).
+## Retorna {partidas, detalhe_usuario: {partida, gols, cartoes}, mercado,
+## treino, eventos, resumo_vida} (detalhe vazio se o clube do jogador
+## não jogou nesta semana). Ordem da semana (Lote 4.5): mercado →
+## evento aleatório → partidas (energia/cartões/lesões) → treino →
+## recuperação/retornos. O pós-jogo fica em carreira["ultimoPosJogo"].
 static func jogar_semana(carreira: Dictionary) -> Dictionary:
 	var resultado: Dictionary = {"partidas": [], "detalhe_usuario": {}}
 	if bool(carreira["temporadaEncerrada"]):
 		return resultado
+	Vida.reparar(carreira)
 	# mercado antes das partidas: reforço contratado já joga a rodada
 	resultado["mercado"] = Mercado.processar_semana(carreira)
+	# evento aleatório da semana (festa, prodígio, patrocínio...)
+	resultado["eventos"] = Vida.processar_evento_semanal(carreira)
+	var snapshot := Vida.snapshot_indisponiveis(carreira)
+	var clubes_que_jogaram: Dictionary = {}
+	var titulares_ids: Dictionary = {}
 	var da_semana: Array = []
 	for p in carreira["partidas"]:
 		if int(p["golsMandante"]) < 0 and int(p["rodada"]) == int(carreira["semana"]):
 			da_semana.append(p)
 	for partida in da_semana:
-		var gols := _simular_partida(carreira, partida)
+		clubes_que_jogaram[str(partida["mandanteId"])] = true
+		clubes_que_jogaram[str(partida["visitanteId"])] = true
+		var simulacao := _simular_partida(carreira, partida)
+		var gols: Array = simulacao["gols"]
+		var cartoes: Array = simulacao["cartoes"]
+		# titulares que jogaram (p/ recuperação menor no fim da semana)
+		for jogador_id in simulacao["titularesIds"]:
+			titulares_ids[str(jogador_id)] = true
 		if partida["mandanteId"] == carreira["clubeId"] or \
 				partida["visitanteId"] == carreira["clubeId"]:
 			# minutos sorteados à parte: não mudam placar nem autores
@@ -285,9 +367,32 @@ static func jogar_semana(carreira: Dictionary) -> Dictionary:
 			minutos.sort()
 			for i in gols.size():
 				gols[i]["minuto"] = minutos[i]
-			resultado["detalhe_usuario"] = {"partida": partida, "gols": gols}
+			resultado["detalhe_usuario"] = {
+				"partida": partida, "gols": gols, "cartoes": cartoes,
+			}
+			carreira["ultimoPosJogo"] = {
+				"temporada": int(carreira["temporada"]),
+				"rodada": int(partida["rodada"]),
+				"ligaId": str(partida["ligaId"]),
+				"mandanteId": str(partida["mandanteId"]),
+				"visitanteId": str(partida["visitanteId"]),
+				"golsMandante": int(partida["golsMandante"]),
+				"golsVisitante": int(partida["golsVisitante"]),
+				"posseMandante": int(partida.get("posseMandante", 50)),
+				"chutesMandante": int(partida.get("chutesMandante", 0)),
+				"chutesVisitante": int(partida.get("chutesVisitante", 0)),
+				"chutesGolMandante": int(partida.get("chutesGolMandante", 0)),
+				"chutesGolVisitante": int(partida.get("chutesGolVisitante", 0)),
+				"gols": gols.duplicate(true),
+				"cartoes": cartoes.duplicate(true),
+			}
 	resultado["partidas"] = da_semana
 	resultado["treino"] = Gestao.processar_treino_semanal(carreira)
+	# recuperação de energia + lesão/suspensão cumprida + moral esfria
+	Vida.encerrar_semana(carreira, snapshot, clubes_que_jogaram, titulares_ids)
+	# titular que se lesionou/foi suspenso sai da escalação já
+	Gestao.reparar(carreira)
+	resultado["resumo_vida"] = carreira["resumoVidaSemana"].duplicate()
 	if int(carreira["semana"]) >= total_semanas(carreira):
 		_encerrar_temporada(carreira)
 	else:
@@ -371,7 +476,8 @@ static func artilharia(carreira: Dictionary, liga_id: String) -> Array:
 		if not clubes_liga.has(j["clubeId"]):
 			continue
 		var st: Dictionary = carreira["stats"].get(j["id"],
-			{"jogos": 0, "gols": 0, "assistencias": 0})
+			{"jogos": 0, "gols": 0, "assistencias": 0,
+			"amarelos": 0, "vermelhos": 0})
 		if int(st["gols"]) > 0 or int(st["assistencias"]) > 0:
 			lista.append({"jogador": j, "stats": st})
 	lista.sort_custom(func(x: Dictionary, y: Dictionary) -> bool:
@@ -508,6 +614,8 @@ static func iniciar_nova_temporada(carreira: Dictionary) -> int:
 	Mercado.processar_retornos(carreira)
 	carreira["propostasRecebidas"] = []
 	carreira["stats"].clear()
+	# férias: energia cheia, lesão/suspensão/cartões zerados (Lote 4.5)
+	Vida.resetar_virada(carreira)
 	carreira["partidas"] = gerar_calendario(mundo)
 	carreira["temporadaEncerrada"] = false
 	Gestao.reparar(carreira)

@@ -9,7 +9,7 @@ datapacks).
 No repositório `Ivadzf/Top-Soccer` este projeto mora na pasta `godot/`
 (o Kotlin fica na raiz por enquanto).
 
-## O que já tem (Lotes 1+2 + partida 2D + Lote 3 gestão + Lote 4 mercado)
+## O que já tem (Lotes 1–4 + Lote 4.5 vida do elenco e visual novo)
 
 - Tela inicial com **3 slots** de save (continuar/nova/apagar)
 - Nova carreira: país → clube (GER médio + orçamento)
@@ -53,10 +53,35 @@ No repositório `Ivadzf/Top-Soccer` este projeto mora na pasta `godot/`
   sem dinheiro) e **histórico global de todos os times** (abas todas/
   meu clube/resumo por clube com entradas, saídas, gasto, recebido e
   saldo, por temporada) alimentado pelo registro de eventos
+- **Vida do elenco (Lote 4.5)**: jogadores **cansam** (energia 0–100,
+  barra no campo tático/elenco/ficha, GER efetivo cai com o cansaço,
+  IA roda o elenco), **se lesionam** (leve/moderada/grave, semanas
+  fora, titular sai da escalação com substituto), **tomam cartão**
+  (amarelo/vermelho com minuto, suspensão por expulsão ou 3 amarelos
+  acumulados, banner na partida 2D e expulso sai do campo) e
+  **eventos aleatórios semanais** (17 no catálogo: festa do elenco,
+  prodígio entra no time, patrocínio, gripe, multa, torcida... com
+  efeitos reais em energia/moral/orçamento/elenco, cartão de notícia
+  no hub/pós-jogo e histórico em Notícias & eventos);
+  **mentalidade** (defensiva/equilibrada/ofensiva) e **pressão**
+  (baixa/média/alta) na escalação afetam simulação, gasto de energia
+  e cartões; **pré-jogo** com escalações/DEF-MEI-ATA/energia/
+  desfalques dos dois times e **pós-jogo** com gols, cartões, posse
+  e chutes derivados da simulação
+- **Visual reformulado (Lote 4.5)**, no espírito dos managers das
+  fotos do Davi com arte 100% própria: azul-marinho profundo, fundo
+  decorativo desenhado em código (faixas diagonais + círculo de
+  campo), **hub da carreira em cartões** (próximo jogo, gestão com
+  energia e DEF/MEI/ATA, calendário, mercado, notícias/eventos,
+  elenco), cabeçalho com clube/semana/orçamento/moral, botões verdes
+  de ação, tabelas com faixas claras alternadas e cabeçalho escuro,
+  ícones desenhados em código (bola, calendário, mercado, notícias,
+  gestão, troféu, energia...)
 - Save JSON em `user://saves/` com escrita segura (`.tmp` → `.bak` →
   definitivo, fallback p/ backup) e registro de eventos desde o dia 1;
-  formato v4 (saves v1–v3 migram na leitura: escalação padrão dos
-  melhores, treinos vazios, multa calculada e empréstimos vazios)
+  formato v5 (saves v1–v4 migram na leitura: escalação padrão dos
+  melhores, treinos vazios, multa calculada, empréstimos vazios,
+  energia cheia, sem lesão/suspensão e tática padrão)
 
 ## Estrutura
 
@@ -70,6 +95,7 @@ scripts/
   estado/carreira.gd      criação da carreira + eventos
   estado/gestao.gd        escalação/formações, A/B, treino/conversor
   estado/mercado.gd       janela, negociação/multa, empréstimos, IA, histórico
+  estado/vida.gd          energia, lesões, cartões, eventos, tática (4.5)
   estado/temporada.gd     calendário, simulação, tabela, virada
   estado/save_manager.gd  slots JSON com escrita segura
   ui/tema.gd              tema visual + escudo gerado por cores
@@ -79,6 +105,8 @@ scripts/
 tests/teste_logica.gd     teste headless da lógica (paridade/temporada/save)
 tests/teste_lote3.gd      gestão: formações/troca/A-B/treino/migração
 tests/teste_lote4.gd      mercado: filtros/negociação/empréstimo/IA/histórico
+tests/teste_lote45.gd     vida do elenco: energia/lesão/cartão/eventos/migração
+tests/teste_hub_layout.gd layout hub/pré-jogo/pós-jogo (+screenshots)
 tests/teste_mercado_layout.gd layout mercado/transferências (+screenshot)
 tests/teste_escalacao_layout.gd  layout da escalação (+screenshot Xvfb)
 tests/teste_partida_layout.gd    layout da partida 2D (+screenshot Xvfb)

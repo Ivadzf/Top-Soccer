@@ -60,7 +60,7 @@ func _init() -> void:
 	var carregada := SaveManager.carregar(1)
 	_confere(not carregada.is_empty(), "carregar slot 1")
 	_confere(str(carregada["clubeId"]) == "BRA-1", "clube preservado no save")
-	_confere(carregada["mundo"]["jogadores"].size() == 3014, "elenco preservado")
+	_confere(carregada["mundo"]["jogadores"].size() >= 3014, "elenco preservado (prodígio pode somar)")
 	_confere(typeof(carregada["temporada"]) == TYPE_INT, "inteiros normalizados")
 	_confere(FileAccess.file_exists("user://saves/slot1.json.bak"), "backup .bak existe")
 
@@ -68,7 +68,7 @@ func _init() -> void:
 	var premio := Temporada.iniciar_nova_temporada(carreira)
 	print("prêmio do jogador=", premio, " temporada=", carreira["temporada"])
 	_confere(int(carreira["temporada"]) == 2027, "virada p/ 2027")
-	_confere(carreira["mundo"]["jogadores"].size() == 3014, "elencos em 22 após virada")
+	_confere(carreira["mundo"]["jogadores"].size() >= 3014, "elencos repostos após virada")
 	_confere(carreira["partidas"].size() == 340, "calendário novo")
 
 	SaveManager.apagar(1)

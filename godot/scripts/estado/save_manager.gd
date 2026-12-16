@@ -4,7 +4,8 @@ extends RefCounted
 # Save em 3 slots, JSON em user://saves/. Escrita segura: grava .tmp,
 # mantém .bak da versão anterior e só então move para o definitivo.
 # Se o definitivo corromper, a leitura cai para o backup.
-# Formato v4 (Lote 4: mercado/empréstimos); saves v1–v3 migram na leitura.
+# Formato v5 (Lote 4.5: energia/lesões/cartões/eventos/tática);
+# saves v1–v4 migram na leitura.
 
 const TOTAL_SLOTS := 3
 const PASTA := "user://saves"
@@ -105,7 +106,7 @@ static func primeiro_slot_livre() -> int:
 
 # JSON devolve números como float: volta os campos inteiros p/ int.
 static func _normalizar(c: Dictionary) -> void:
-	for campo in ["versao", "slot", "temporada", "semana", "orcamento"]:
+	for campo in ["versao", "slot", "temporada", "semana", "orcamento", "moral"]:
 		if c.has(campo):
 			c[campo] = int(c[campo])
 	var mundo: Dictionary = c.get("mundo", {})
@@ -131,12 +132,18 @@ static func _normalizar(c: Dictionary) -> void:
 		st["jogos"] = int(st["jogos"])
 		st["gols"] = int(st["gols"])
 		st["assistencias"] = int(st["assistencias"])
+		st["amarelos"] = int(st.get("amarelos", 0))
+		st["vermelhos"] = int(st.get("vermelhos", 0))
 	for e in c.get("eventos", []):
 		e["temporada"] = int(e["temporada"])
 		e["semana"] = int(e["semana"])
 	for j in mundo.get("jogadores", []):
 		if j.has("multa"):
 			j["multa"] = float(j["multa"])
+		for campo_vida in ["energia", "lesaoSemanas", "suspensao",
+				"amarelosAcumulados"]:
+			if j.has(campo_vida):
+				j[campo_vida] = int(j[campo_vida])
 	for jogador_id in c.get("emprestimos", {}):
 		var emp: Dictionary = c["emprestimos"][jogador_id]
 		emp["temporadaRetorno"] = int(emp.get("temporadaRetorno", 0))
@@ -173,6 +180,9 @@ static func _migrar_se_preciso(c: Dictionary) -> bool:
 	# v4 (Lote 4): multa calculada, empréstimos/propostas vazios;
 	# histórico nasce dos eventos de transferência daqui p/ frente
 	Mercado.reparar(c)
+	# v5 (Lote 4.5): energia cheia, sem lesão/suspensão, tática padrão,
+	# eventos/notícias vazios — quem já tinha os campos mantém
+	Vida.reparar(c)
 	c["versao"] = Carreiras.VERSAO_SAVE
 	if versao_arquivo < Carreiras.VERSAO_SAVE:
 		Carreiras.adicionar_evento(c, "save_migrado", {

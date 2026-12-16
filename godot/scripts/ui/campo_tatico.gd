@@ -1,10 +1,11 @@
 class_name CampoTatico
 extends Control
 
-# Campo tático da tela de escalação (Lote 3): gramado desenhado com os
-# 11 titulares posicionados conforme a formação, como botões tocáveis
-# (número, nome, posição escalada e GER efetivo; ⚠ quando fora de
-# posição). Tocar emite titular_tocado(indice do slot).
+# Campo tático da tela de escalação (Lote 3 + energia do Lote 4.5):
+# gramado desenhado com os 11 titulares posicionados conforme a
+# formação, como botões tocáveis (número, nome, posição escalada, GER
+# efetivo já com cansaço, barra de energia embaixo; ⚠ fora de posição,
+# 🚑/🟥 indisponível). Tocar emite titular_tocado(indice do slot).
 
 signal titular_tocado(indice: int)
 
@@ -58,15 +59,19 @@ func _montar_chips() -> void:
 		var texto := "%d  %s\n%s · %d" % [
 			int(j["_numero"]), _nome_curto(str(j["nome"])),
 			str(j["_posicaoEscalada"]), int(j["_gerEfetivo"])]
-		if penalidade > 0:
+		if Vida.esta_lesionado(j):
+			texto += "  🚑"
+		elif Vida.esta_suspenso(j):
+			texto += "  🟥"
+		elif penalidade > 0:
 			texto += "  ⚠-%d" % penalidade
 		var chip := Button.new()
 		chip.text = texto
-		chip.custom_minimum_size = Vector2(158, 62)
-		chip.size = Vector2(158, 62)
+		chip.custom_minimum_size = Vector2(158, 72)
+		chip.size = Vector2(158, 72)
 		chip.focus_mode = Control.FOCUS_NONE
 		chip.add_theme_font_size_override("font_size", 15)
-		var cor_borda := Color("0a140d") # contorno escuro forte (contraste)
+		var cor_borda := Color("06182e") # contorno escuro forte (contraste)
 		var largura_borda := 3
 		if i == _selecionado:
 			cor_borda = Tema.ACENTO
@@ -80,6 +85,20 @@ func _montar_chips() -> void:
 			chip.add_theme_color_override(estado, cor_texto)
 		var indice := i
 		chip.pressed.connect(func() -> void: titular_tocado.emit(indice))
+		# barra de energia no pé do chip (Lote 4.5)
+		var energia := Vida.energia_de(j)
+		var fundo_barra := ColorRect.new()
+		fundo_barra.color = Color(0, 0, 0, 0.45)
+		fundo_barra.position = Vector2(8, 60)
+		fundo_barra.size = Vector2(142, 7)
+		fundo_barra.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_child(fundo_barra)
+		var barra := ColorRect.new()
+		barra.color = Tema.cor_energia(energia)
+		barra.position = Vector2(8, 60)
+		barra.size = Vector2(142.0 * float(energia) / 100.0, 7)
+		barra.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_child(barra)
 		add_child(chip)
 		_chips.append(chip)
 	_posicionar_chips()
