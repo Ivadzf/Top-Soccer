@@ -4,7 +4,7 @@ extends RefCounted
 # Save em 3 slots, JSON em user://saves/. Escrita segura: grava .tmp,
 # mantém .bak da versão anterior e só então move para o definitivo.
 # Se o definitivo corromper, a leitura cai para o backup.
-# Mesmo formato v2 do Kotlin (save v1 migra na leitura).
+# Formato v3 (Lote 3: escalação/treinos); saves v1/v2 migram na leitura.
 
 const TOTAL_SLOTS := 3
 const PASTA := "user://saves"
@@ -134,6 +134,10 @@ static func _normalizar(c: Dictionary) -> void:
 	for e in c.get("eventos", []):
 		e["temporada"] = int(e["temporada"])
 		e["semana"] = int(e["semana"])
+	for jogador_id in c.get("treinos", {}):
+		var treino: Dictionary = c["treinos"][jogador_id]
+		treino["progresso"] = float(treino.get("progresso", 0.0))
+		treino["ganhos"] = int(treino.get("ganhos", 0))
 
 
 # v1 (Lote 1) ganha calendário/stats; outra versão é inválida.
@@ -152,6 +156,8 @@ static func _migrar_se_preciso(c: Dictionary) -> bool:
 		c["campeoes"] = {}
 	if not c.has("temporadaEncerrada"):
 		c["temporadaEncerrada"] = false
+	# v3 (Lote 3): escalação padrão dos melhores + treinos vazios
+	Gestao.reparar(c)
 	c["versao"] = Carreiras.VERSAO_SAVE
 	if versao_arquivo < Carreiras.VERSAO_SAVE:
 		Carreiras.adicionar_evento(c, "save_migrado", {

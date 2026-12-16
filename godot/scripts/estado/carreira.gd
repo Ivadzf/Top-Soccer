@@ -6,7 +6,7 @@ extends RefCounted
 # aposentadorias e viradas (base das estatísticas globais e premiações
 # dos lotes seguintes). Portado do Kotlin (Carreira.kt).
 
-const VERSAO_SAVE := 2
+const VERSAO_SAVE := 3
 const TEMPORADA_INICIAL := 2026
 
 
@@ -46,6 +46,10 @@ static func criar(mundo: Dictionary, clube_id: String, slot: int) -> Dictionary:
 		"stats": {},
 		"temporadaEncerrada": false,
 		"campeoes": {},
+		"escalacao": Gestao.escalacao_padrao(mundo, clube_id),
+		"escalacoesSalvas": {},
+		"treinos": {},
+		"resumoTreinoSemana": [],
 	}
 	adicionar_evento(carreira, "carreira_criada", {
 		"clubeId": clube_id,

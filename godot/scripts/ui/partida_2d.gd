@@ -56,23 +56,32 @@ func configurar(detalhe: Dictionary, carreira: Dictionary) -> void:
 	_visitante = GeradorMundo.clube_do_mundo(mundo, str(_partida["visitanteId"]))
 	_rng.seed = GeradorMundo.hash_seed(
 		str(carreira["seedCarreira"]) + ":visual:" + str(_partida["rodada"]))
-	_montar_time(Temporada.titulares(mundo, str(_partida["mandanteId"])), true)
-	_montar_time(Temporada.titulares(mundo, str(_partida["visitanteId"])), false)
+	# clube do jogador entra com a escalação/formação dele (Lote 3);
+	# o adversário, com os melhores na formação padrão
+	var formacao_m := Gestao.FORMACAO_PADRAO
+	var formacao_v := Gestao.FORMACAO_PADRAO
+	if str(_partida["mandanteId"]) == str(carreira.get("clubeId", "")):
+		formacao_m = str(carreira["escalacao"]["formacao"])
+	if str(_partida["visitanteId"]) == str(carreira.get("clubeId", "")):
+		formacao_v = str(carreira["escalacao"]["formacao"])
+	_montar_time(Temporada.titulares(mundo, str(_partida["mandanteId"]), carreira),
+		true, formacao_m)
+	_montar_time(Temporada.titulares(mundo, str(_partida["visitanteId"]), carreira),
+		false, formacao_v)
 
 
-func _montar_time(titulares: Array, casa: bool) -> void:
-	var contadores: Dictionary = {}
-	for j in titulares:
-		var posicao := str(j["posicao"])
-		var indice: int = int(contadores.get(posicao, 0))
-		contadores[posicao] = indice + 1
-		var bases: Array = BASE_POSICAO.get(posicao, [Vector2(0.5, 0.5)])
-		var base: Vector2 = bases[mini(indice, bases.size() - 1)]
+func _montar_time(titulares: Array, casa: bool, formacao: String) -> void:
+	var lista_slots := Gestao.slots(formacao)
+	for i in titulares.size():
+		var j: Dictionary = titulares[i]
+		var slot: Dictionary = lista_slots[mini(i, lista_slots.size() - 1)]
+		var base := Vector2(float(slot["x"]), float(slot["y"]))
 		if not casa:
 			base = Vector2(1.0 - base.x, 1.0 - base.y)
 		_jogadores.append({
 			"dados": j, "casa": casa, "base": base, "pos": base,
 			"fase": _rng.randf() * TAU,
+			"numero": int(j.get("_numero", i + 1)),
 		})
 
 
@@ -313,15 +322,28 @@ func _draw() -> void:
 		draw_rect(Rect2(x2, campo.position.y + (campo.size.y - altura_pequena) / 2.0,
 			largura_pequena, altura_pequena), linha, false, 2.5)
 
-	# jogadores: círculo na cor do clube + anel da cor secundária
-	var raio := clampf(campo.size.y * 0.028, 11.0, 20.0)
+	# jogadores: círculo na cor do clube, contorno escuro forte e número
+	# da camisa — time verde não pode sumir no gramado (screenshot Davi)
+	var raio := clampf(campo.size.y * 0.032, 13.0, 22.0)
+	var fonte := ThemeDB.fallback_font
 	for j in _jogadores:
 		var clube: Dictionary = _mandante if bool(j["casa"]) else _visitante
 		var centro := _para_tela(j["pos"], campo)
+		var cor_clube := Color(str(clube.get("corPrincipal", "#888888")))
 		draw_circle(centro + Vector2(0, 3), raio, Color(0, 0, 0, 0.35))
-		draw_circle(centro, raio, Color(str(clube.get("corPrincipal", "#888888"))))
-		draw_arc(centro, raio, 0, TAU, 32,
-			Color(str(clube.get("corSecundaria", "#ffffff"))), 3.0)
+		draw_circle(centro, raio, cor_clube)
+		draw_arc(centro, raio - 3.0, 0, TAU, 32,
+			Color(str(clube.get("corSecundaria", "#ffffff"))), 2.5)
+		draw_arc(centro, raio, 0, TAU, 32, Color("0a140d"), 4.0)
+		var numero := str(int(j.get("numero", 0)))
+		var tamanho_fonte := int(raio * 1.05)
+		var largura_texto := fonte.get_string_size(
+			numero, HORIZONTAL_ALIGNMENT_LEFT, -1, tamanho_fonte).x
+		var cor_numero := Color.WHITE if cor_clube.get_luminance() < 0.55 \
+			else Color("14261a")
+		draw_string(fonte,
+			centro + Vector2(-largura_texto / 2.0, tamanho_fonte * 0.36),
+			numero, HORIZONTAL_ALIGNMENT_LEFT, -1, tamanho_fonte, cor_numero)
 	# bola
 	var bola_tela := _para_tela(_bola_pos, campo)
 	draw_circle(bola_tela + Vector2(0, 2), raio * 0.42, Color(0, 0, 0, 0.35))

@@ -96,7 +96,13 @@ static func proxima_partida(carreira: Dictionary) -> Dictionary:
 
 # ---------- Titulares e força ----------
 
-static func titulares(mundo: Dictionary, clube_id: String) -> Array:
+## Titulares anotados (_posicaoEscalada/_gerEfetivo/_numero). O clube do
+## jogador usa a escalação dele (Lote 3); os outros, os melhores por
+## posição na formação padrão.
+static func titulares(mundo: Dictionary, clube_id: String,
+		carreira: Dictionary = {}) -> Array:
+	if not carreira.is_empty() and clube_id == str(carreira.get("clubeId", "")):
+		return Gestao.titulares_escalados(carreira)
 	var elenco := GeradorMundo.elenco_do_mundo(mundo, clube_id)
 	var escolhidos: Array = []
 	for formato in FORMACAO:
@@ -117,7 +123,18 @@ static func titulares(mundo: Dictionary, clube_id: String) -> Array:
 			return int(x["ger"]) > int(y["ger"]))
 		for i in mini(11 - escolhidos.size(), restantes.size()):
 			escolhidos.append(restantes[i])
-	return escolhidos
+	# anota posição escalada/GER efetivo/número conforme os slots padrão;
+	# quem entrou fora da posição (elenco desfalcado) sofre a penalidade
+	var lista_slots := Gestao.slots(Gestao.FORMACAO_PADRAO)
+	var anotados: Array = []
+	for i in escolhidos.size():
+		var copia: Dictionary = escolhidos[i].duplicate()
+		var posicao_slot := str(lista_slots[mini(i, 10)]["posicao"])
+		copia["_posicaoEscalada"] = posicao_slot
+		copia["_gerEfetivo"] = Gestao.ger_efetivo(escolhidos[i], posicao_slot)
+		copia["_numero"] = int(lista_slots[mini(i, 10)]["numero"])
+		anotados.append(copia)
+	return anotados
 
 
 static func _forca_titulares(tit: Array) -> float:
@@ -125,7 +142,7 @@ static func _forca_titulares(tit: Array) -> float:
 		return 60.0
 	var soma := 0
 	for j in tit:
-		soma += int(j["ger"])
+		soma += int(j.get("_gerEfetivo", j["ger"]))
 	return float(soma) / float(tit.size())
 
 
@@ -150,7 +167,8 @@ static func _sortear_ponderado(rng: GeradorMundo.Rng, candidatos: Array,
 	var pesos: Array = []
 	var total := 0.0
 	for j in candidatos:
-		var w: float = maxf(0.001, float(pesos_base.get(j["posicao"], 1.0)) *
+		var w: float = maxf(0.001, float(pesos_base.get(
+				j.get("_posicaoEscalada", j["posicao"]), 1.0)) *
 			pow(float(j["atributos"].get(atributo, 50)) / 70.0, 2.0))
 		pesos.append(w)
 		total += w
@@ -175,8 +193,8 @@ static func _simular_partida(carreira: Dictionary, partida: Dictionary) -> Array
 		str(carreira["seedCarreira"]) + ":t" + str(carreira["temporada"]) +
 		":s" + str(partida["rodada"]) + ":" + str(partida["mandanteId"]) +
 		"x" + str(partida["visitanteId"]))
-	var tit_m := titulares(mundo, str(partida["mandanteId"]))
-	var tit_v := titulares(mundo, str(partida["visitanteId"]))
+	var tit_m := titulares(mundo, str(partida["mandanteId"]), carreira)
+	var tit_v := titulares(mundo, str(partida["visitanteId"]), carreira)
 	var diferenca: float = _forca_titulares(tit_m) - _forca_titulares(tit_v)
 
 	var lambda_m: float = minf(3.8, maxf(0.15, 1.35 + diferenca * 0.06 + 0.25))
@@ -267,6 +285,7 @@ static func jogar_semana(carreira: Dictionary) -> Dictionary:
 				gols[i]["minuto"] = minutos[i]
 			resultado["detalhe_usuario"] = {"partida": partida, "gols": gols}
 	resultado["partidas"] = da_semana
+	resultado["treino"] = Gestao.processar_treino_semanal(carreira)
 	if int(carreira["semana"]) >= total_semanas(carreira):
 		_encerrar_temporada(carreira)
 	else:
@@ -485,6 +504,7 @@ static func iniciar_nova_temporada(carreira: Dictionary) -> int:
 	carreira["stats"].clear()
 	carreira["partidas"] = gerar_calendario(mundo)
 	carreira["temporadaEncerrada"] = false
+	Gestao.reparar(carreira)
 	Carreiras.adicionar_evento(carreira, "virada_temporada", {
 		"temporada": str(carreira["temporada"]),
 		"premioJogador": str(premio_jogador),

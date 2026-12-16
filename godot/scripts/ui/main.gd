@@ -8,6 +8,7 @@ var carreira: Dictionary = {}
 var _slot_pendente: int = 0
 var _ordenacao_elenco: String = "posicao"
 var _ordem_crescente: bool = true
+var _titular_selecionado: int = -1
 
 var _raiz: VBoxContainer
 var _overlay: Control
@@ -359,9 +360,14 @@ func mostrar_carreira() -> void:
 		acoes.add_child(_expandir(b))
 	coluna.add_child(acoes)
 
+	var gestao_linha := _linha(12)
+	var escalacao_botao := Tema.botao("Escalação", true)
+	escalacao_botao.pressed.connect(mostrar_escalacao)
+	gestao_linha.add_child(_expandir(escalacao_botao))
 	var elenco_botao := Tema.botao("Elenco")
 	elenco_botao.pressed.connect(mostrar_elenco)
-	coluna.add_child(elenco_botao)
+	gestao_linha.add_child(_expandir(elenco_botao))
+	coluna.add_child(gestao_linha)
 	var salvar := Tema.botao("Salvar agora")
 	salvar.pressed.connect(func() -> void:
 		SaveManager.salvar(carreira)
@@ -501,6 +507,12 @@ func mostrar_resultados() -> void:
 		coluna.add_child(Tema.rotulo("Liga: " + str(pais.get("nome", ""))))
 		for partida in resultados:
 			coluna.add_child(_linha_partida(partida))
+
+	var resumo_treino: Array = carreira.get("resumoTreinoSemana", [])
+	if not resumo_treino.is_empty():
+		coluna.add_child(Tema.titulo("Treino da semana", 21))
+		for linha_treino in resumo_treino:
+			coluna.add_child(Tema.rotulo(str(linha_treino), 17, Tema.TEXTO))
 
 	var proximas: Array = []
 	for p in carreira["partidas"]:
@@ -740,7 +752,10 @@ func mostrar_elenco() -> void:
 		selo_pos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		selo_pos.size_flags_stretch_ratio = 0.9
 		linha.add_child(selo_pos)
-		linha.add_child(_celula(str(jogador["nome"]), 3.2, true, false))
+		var nome_exibido := str(jogador["nome"])
+		if not Gestao.treino_de(carreira, str(jogador["id"])).is_empty():
+			nome_exibido += "  🏋"
+		linha.add_child(_celula(nome_exibido, 3.2, true, false))
 		linha.add_child(_celula(str(int(jogador["idade"])), 0.9))
 		linha.add_child(_celula(str(int(jogador["ger"])), 0.9, true))
 		linha.add_child(_celula(str(int(jogador["potencial"])), 0.9))
@@ -769,11 +784,17 @@ func _mostrar_ficha(jogador: Dictionary, clube: Dictionary) -> void:
 	centro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fundo.add_child(centro)
 	var painel := Tema.cartao()
-	painel.custom_minimum_size = Vector2(560, 0)
+	painel.custom_minimum_size = Vector2(620, 0)
 	centro.add_child(painel)
+	# ficha rolável: a seção de treino (Lote 3) deixou o painel alto
+	var rolagem := ScrollContainer.new()
+	rolagem.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	rolagem.custom_minimum_size = Vector2(600, 540)
+	painel.add_child(rolagem)
 	var coluna := VBoxContainer.new()
+	coluna.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	coluna.add_theme_constant_override("separation", 10)
-	painel.add_child(coluna)
+	rolagem.add_child(coluna)
 
 	var cabecalho := _linha(12)
 	cabecalho.add_child(Tema.selo(str(jogador["posicao"]),
@@ -781,9 +802,13 @@ func _mostrar_ficha(jogador: Dictionary, clube: Dictionary) -> void:
 	var textos := VBoxContainer.new()
 	textos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	textos.add_child(Tema.titulo(str(jogador["nome"]), 25))
-	textos.add_child(Tema.rotulo("%s · %s" % [
+	var subtitulo := "%s · %s" % [
 		str(GeradorMundo.NOMES_POSICAO.get(jogador["posicao"], "")),
-		str(clube["nome"])]))
+		str(clube["nome"])]
+	if str(jogador.get("posicaoSecundaria", "")) != "":
+		subtitulo += " · também " + str(GeradorMundo.NOMES_POSICAO.get(
+			jogador["posicaoSecundaria"], jogador["posicaoSecundaria"]))
+	textos.add_child(Tema.rotulo(subtitulo))
 	cabecalho.add_child(textos)
 	var selo_ger := Tema.selo(str(int(jogador["ger"])),
 		Tema.cor_ger(int(jogador["ger"])), Tema.ACENTO_TEXTO, 22)
@@ -830,6 +855,222 @@ func _mostrar_ficha(jogador: Dictionary, clube: Dictionary) -> void:
 		linha_attr.add_child(rotulo_valor)
 		coluna.add_child(linha_attr)
 
+	_secao_treino_ficha(coluna, jogador, clube)
+
 	var fechar := Tema.botao("Fechar", true)
 	fechar.pressed.connect(_fechar_overlay)
 	coluna.add_child(fechar)
+
+
+# ---------- Escalação (Lote 3) ----------
+
+func mostrar_escalacao() -> void:
+	var clube := _meu_clube()
+	if clube.is_empty():
+		mostrar_inicio()
+		return
+	Gestao.reparar(carreira)
+	var coluna := _nova_tela()
+	coluna.add_child(_botao_voltar(mostrar_carreira))
+	coluna.add_child(Tema.titulo("Escalação — " + str(clube["nome"]), 26))
+
+	# formações
+	var linha_formacoes := _linha(8)
+	for formacao in Gestao.NOMES_FORMACOES:
+		var ativa: bool = str(carreira["escalacao"]["formacao"]) == formacao
+		var b := Tema.botao(str(formacao), ativa)
+		b.custom_minimum_size = Vector2(0, 52)
+		b.pressed.connect(func() -> void:
+			Gestao.mudar_formacao(carreira, str(formacao))
+			_titular_selecionado = -1
+			SaveManager.salvar(carreira)
+			mostrar_escalacao())
+		linha_formacoes.add_child(_expandir(b))
+	coluna.add_child(linha_formacoes)
+
+	var resumo := Gestao.resumo_escalacao(carreira)
+	coluna.add_child(Tema.rotulo(
+		"GER do time %s · Defesa %s · Meio %s · Ataque %s" % [
+			Tema.formatar_ger_medio(float(resumo["ger"])),
+			Tema.formatar_ger_medio(float(resumo["defesa"])),
+			Tema.formatar_ger_medio(float(resumo["meio"])),
+			Tema.formatar_ger_medio(float(resumo["ataque"]))],
+		18, Tema.TEXTO, true))
+	if _titular_selecionado >= 0:
+		var titulares := Gestao.titulares_escalados(carreira)
+		var sel: Dictionary = titulares[_titular_selecionado]
+		coluna.add_child(Tema.rotulo(
+			"Selecionado: %s (%s). Toque num reserva p/ trocar, ou de novo nele p/ cancelar." % [
+				str(sel["nome"]), str(sel["_posicaoEscalada"])],
+			16, Tema.ACENTO, true))
+	else:
+		coluna.add_child(Tema.rotulo(
+			"Toque num titular e depois num reserva p/ trocar. ⚠ = fora de posição (GER já com penalidade)."))
+
+	# campo tático + reservas lado a lado
+	var area := _linha(12)
+	coluna.add_child(area)
+	var campo := CampoTatico.new()
+	campo.custom_minimum_size = Vector2(0, 420)
+	campo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	campo.size_flags_stretch_ratio = 2.6
+	campo.configurar(carreira, _titular_selecionado)
+	campo.titular_tocado.connect(_ao_tocar_titular)
+	area.add_child(campo)
+
+	var painel_reservas := Tema.cartao()
+	painel_reservas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	painel_reservas.size_flags_stretch_ratio = 1.0
+	area.add_child(painel_reservas)
+	var rolagem_reservas := ScrollContainer.new()
+	rolagem_reservas.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	rolagem_reservas.custom_minimum_size = Vector2(0, 420)
+	painel_reservas.add_child(rolagem_reservas)
+	var coluna_reservas := VBoxContainer.new()
+	coluna_reservas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	coluna_reservas.add_theme_constant_override("separation", 6)
+	rolagem_reservas.add_child(coluna_reservas)
+	coluna_reservas.add_child(Tema.titulo("Reservas", 19))
+	for reserva in Gestao.reservas(carreira):
+		var b := Tema.botao("%s  %s · %d" % [
+			str(reserva["posicao"]), str(reserva["nome"]), int(reserva["ger"])])
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(0, 46)
+		b.add_theme_font_size_override("font_size", 15)
+		var reserva_id := str(reserva["id"])
+		b.pressed.connect(func() -> void: _ao_tocar_reserva(reserva_id))
+		coluna_reservas.add_child(b)
+
+	# duas escalações salvas (função 12)
+	coluna.add_child(Tema.titulo("Escalações salvas", 21))
+	for chave in ["A", "B"]:
+		coluna.add_child(_linha_escalacao_salva(chave))
+
+
+func _linha_escalacao_salva(chave: String) -> HBoxContainer:
+	var linha := _linha(8)
+	var salva: Dictionary = carreira["escalacoesSalvas"].get(chave, {})
+	var nome_atual := str(salva.get("nome", "Escalação " + chave))
+	var rotulo := Tema.rotulo(
+		"%s%s" % [nome_atual,
+			" · " + str(salva["formacao"]) if not salva.is_empty() else " · vazia"],
+		17, Tema.TEXTO, true)
+	rotulo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rotulo.size_flags_stretch_ratio = 1.6
+	linha.add_child(rotulo)
+	var campo_nome := LineEdit.new()
+	campo_nome.placeholder_text = "Nome (opcional)"
+	campo_nome.custom_minimum_size = Vector2(0, 52)
+	campo_nome.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	campo_nome.add_theme_font_size_override("font_size", 16)
+	linha.add_child(campo_nome)
+	var salvar := Tema.botao("Salvar " + chave)
+	salvar.pressed.connect(func() -> void:
+		Gestao.salvar_escalacao(carreira, chave, campo_nome.text)
+		SaveManager.salvar(carreira)
+		_aviso("Escalação " + chave + " salva ✓")
+		mostrar_escalacao())
+	linha.add_child(salvar)
+	var aplicar := Tema.botao("Aplicar " + chave, not salva.is_empty())
+	aplicar.disabled = salva.is_empty()
+	aplicar.pressed.connect(func() -> void:
+		if Gestao.aplicar_escalacao(carreira, chave):
+			_titular_selecionado = -1
+			SaveManager.salvar(carreira)
+			mostrar_escalacao())
+	linha.add_child(aplicar)
+	return linha
+
+
+func _ao_tocar_titular(indice: int) -> void:
+	_titular_selecionado = -1 if indice == _titular_selecionado else indice
+	mostrar_escalacao()
+
+
+func _ao_tocar_reserva(reserva_id: String) -> void:
+	if _titular_selecionado < 0:
+		_aviso("Toque primeiro num titular no campo.")
+		return
+	if Gestao.trocar(carreira, _titular_selecionado, reserva_id):
+		_titular_selecionado = -1
+		SaveManager.salvar(carreira)
+		mostrar_escalacao()
+	else:
+		_aviso("Não deu p/ trocar esse jogador.")
+
+
+# ---------- Treino na ficha (função 11) ----------
+
+func _secao_treino_ficha(coluna: VBoxContainer, jogador: Dictionary,
+		clube: Dictionary) -> void:
+	if str(jogador["clubeId"]) != str(carreira.get("clubeId", "")):
+		return
+	coluna.add_child(Tema.titulo("Treino individual", 19))
+	var treino := Gestao.treino_de(carreira, str(jogador["id"]))
+	if treino.is_empty():
+		coluna.add_child(Tema.rotulo(
+			"Sem foco. Escolha um atributo ou uma posição p/ converter (máx. %d focos no elenco)." %
+			Gestao.MAX_TREINOS_SIMULTANEOS, 15))
+	elif str(treino["tipo"]) == "atributo":
+		var atributo := str(treino["alvo"])
+		coluna.add_child(Tema.rotulo("Foco: %s · progresso %d%% p/ o próximo +1" % [
+			"FÔL" if atributo == "FOL" else atributo,
+			int(float(treino["progresso"]) * 100.0)], 15, Tema.ACENTO, true))
+	else:
+		coluna.add_child(Tema.rotulo(
+			"Convertendo p/ %s · %d%% (estimativa %d semanas no total)" % [
+				str(GeradorMundo.NOMES_POSICAO.get(treino["alvo"], treino["alvo"])),
+				int(float(treino["progresso"])),
+				Gestao.semanas_conversao(jogador, str(treino["alvo"]))],
+			15, Tema.ACENTO, true))
+
+	var linha_atributos := _linha(6)
+	for atributo in GeradorMundo.ATRIBUTOS:
+		var ativo: bool = str(treino.get("tipo", "")) == "atributo" and \
+			str(treino.get("alvo", "")) == atributo
+		var b := Tema.botao("FÔL" if atributo == "FOL" else atributo, ativo)
+		b.custom_minimum_size = Vector2(0, 48)
+		b.add_theme_font_size_override("font_size", 15)
+		var alvo := str(atributo)
+		b.pressed.connect(func() -> void:
+			_definir_treino_ficha(jogador, clube, "atributo", alvo))
+		linha_atributos.add_child(_expandir(b))
+	coluna.add_child(linha_atributos)
+
+	coluna.add_child(Tema.rotulo("Converter posição:", 15, Tema.TEXTO, true))
+	var linha_posicoes := _linha(6)
+	var contador := 0
+	for posicao in GeradorMundo.POSICOES:
+		if posicao == str(jogador["posicao"]):
+			continue
+		if contador == 4:
+			coluna.add_child(linha_posicoes)
+			linha_posicoes = _linha(6)
+		contador += 1
+		var ativo: bool = str(treino.get("tipo", "")) == "posicao" and \
+			str(treino.get("alvo", "")) == posicao
+		var b := Tema.botao(str(posicao), ativo)
+		b.custom_minimum_size = Vector2(0, 48)
+		b.add_theme_font_size_override("font_size", 15)
+		var alvo := str(posicao)
+		b.pressed.connect(func() -> void:
+			_definir_treino_ficha(jogador, clube, "posicao", alvo))
+		linha_posicoes.add_child(_expandir(b))
+	coluna.add_child(linha_posicoes)
+
+	if not treino.is_empty():
+		var limpar := Tema.botao("Tirar foco de treino")
+		limpar.custom_minimum_size = Vector2(0, 48)
+		limpar.pressed.connect(func() -> void:
+			_definir_treino_ficha(jogador, clube, "", ""))
+		coluna.add_child(limpar)
+
+
+func _definir_treino_ficha(jogador: Dictionary, clube: Dictionary,
+		tipo: String, alvo: String) -> void:
+	var erro := Gestao.definir_treino(carreira, str(jogador["id"]), tipo, alvo)
+	if erro != "":
+		_aviso(erro)
+		return
+	SaveManager.salvar(carreira)
+	_mostrar_ficha(jogador, clube)

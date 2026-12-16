@@ -59,6 +59,10 @@ func _process(_delta: float) -> bool:
 				"HUD dentro da tela (x): " + filho.get_class())
 			_confere(r.position.y >= -1.0 and r.end.y <= viewport.y + 1.0,
 				"HUD dentro da tela (y): " + filho.get_class())
+	if DisplayServer.get_name() != "headless":
+		var imagem := root.get_texture().get_image()
+		imagem.save_png("/tmp/partida.png")
+		print("screenshot salvo em /tmp/partida.png ", imagem.get_size())
 	if _falhas == 0:
 		print("TODOS OS TESTES DE LAYOUT PASSARAM")
 	else:

@@ -9,7 +9,7 @@ datapacks).
 No repositório `Ivadzf/Top-Soccer` este projeto mora na pasta `godot/`
 (o Kotlin fica na raiz por enquanto).
 
-## O que já tem (paridade Lotes 1+2 + partida 2D)
+## O que já tem (Lotes 1+2 + partida 2D + Lote 3 gestão)
 
 - Tela inicial com **3 slots** de save (continuar/nova/apagar)
 - Nova carreira: país → clube (GER médio + orçamento)
@@ -26,9 +26,22 @@ No repositório `Ivadzf/Top-Soccer` este projeto mora na pasta `godot/`
   banner de gol com autor/assistência, velocidades 1x/2x/4x e pular.
   Os gols são os sorteados pela simulação (minuto sorteado à parte, sem
   mudar placar nem autores)
+- **Gestão do time (Lote 3)**: tela de escalação com campo tático,
+  formações 4-3-3/4-4-2/4-2-3-1/3-5-2/5-3-2, troca titular↔reserva
+  tocando nos dois, GER do time e por setor, penalidade por jogar fora
+  de posição (vizinha custa 2, longe até 9, GL no campo 12) aplicada na
+  simulação e no posicionamento da partida 2D; **duas escalações salvas**
+  A/B com nome, salvar/aplicar com um toque; **treino individual** na
+  ficha (foco em atributo sobe devagar por idade/potencial; conversor
+  de posições com % semanal conforme a distância — ao concluir, a
+  posição antiga vira secundária, penalidade 1), máx. 5 focos, resumo
+  do treino na tela de resultados e eventos registrados
+- Partida 2D com contorno escuro forte + número da camisa nos jogadores
+  (time verde não some mais no gramado)
 - Save JSON em `user://saves/` com escrita segura (`.tmp` → `.bak` →
   definitivo, fallback p/ backup) e registro de eventos desde o dia 1;
-  mesmo formato v2 do Kotlin (save v1 migra na leitura)
+  formato v3 (saves v1/v2 migram na leitura: escalação padrão dos
+  melhores + treinos vazios)
 
 ## Estrutura
 
@@ -40,12 +53,17 @@ scripts/
   dados/base_mundo.gd     48 países/137 clubes/pools de nomes
   dados/gerador_mundo.gd  RNG determinístico + geração de elencos
   estado/carreira.gd      criação da carreira + eventos
+  estado/gestao.gd        escalação/formações, A/B, treino/conversor
   estado/temporada.gd     calendário, simulação, tabela, virada
   estado/save_manager.gd  slots JSON com escrita segura
   ui/tema.gd              tema visual + escudo gerado por cores
   ui/main.gd              telas de gestão
+  ui/campo_tatico.gd      campo tático clicável da escalação
   ui/partida_2d.gd        partida visual 2D
 tests/teste_logica.gd     teste headless da lógica (paridade/temporada/save)
+tests/teste_lote3.gd      gestão: formações/troca/A-B/treino/migração
+tests/teste_escalacao_layout.gd  layout da escalação (+screenshot Xvfb)
+tests/teste_partida_layout.gd    layout da partida 2D (+screenshot Xvfb)
 .github/workflows/build.yml  CI (vai p/ a raiz do repo; Davi cola manual)
 ```
 
