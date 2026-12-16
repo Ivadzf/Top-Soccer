@@ -533,7 +533,7 @@ static func processar_treino_semanal(carreira: Dictionary) -> Array:
 				jogador["valor"] = GeradorMundo.valor_mercado(
 					int(jogador["ger"]), int(jogador["idade"]),
 					int(jogador["potencial"]))
-				var texto := "🏋 %s +1 %s (agora %d)" % [
+				var texto := "%s +1 %s (agora %d)" % [
 					str(jogador["nome"]),
 					"FÔL" if atributo == "FOL" else atributo,
 					int(jogador["atributos"][atributo])]
@@ -552,7 +552,7 @@ static func processar_treino_semanal(carreira: Dictionary) -> Array:
 				jogador["posicaoSecundaria"] = antiga
 				jogador["posicao"] = alvo
 				carreira["treinos"].erase(jogador_id)
-				resumo.append("🔄 %s agora joga de %s (antes %s)" % [
+				resumo.append("%s agora joga de %s (antes %s)" % [
 					str(jogador["nome"]),
 					str(GeradorMundo.NOMES_POSICAO.get(alvo, alvo)),
 					str(GeradorMundo.NOMES_POSICAO.get(antiga, antiga))])

@@ -4,8 +4,8 @@ extends RefCounted
 # Save em 3 slots, JSON em user://saves/. Escrita segura: grava .tmp,
 # mantém .bak da versão anterior e só então move para o definitivo.
 # Se o definitivo corromper, a leitura cai para o backup.
-# Formato v5 (Lote 4.5: energia/lesões/cartões/eventos/tática);
-# saves v1–v4 migram na leitura.
+# Formato v6 (Lote 5: notas/MVP, prêmios históricos, coeficientes);
+# saves v1–v5 migram na leitura.
 
 const TOTAL_SLOTS := 3
 const PASTA := "user://saves"
@@ -134,6 +134,21 @@ static func _normalizar(c: Dictionary) -> void:
 		st["assistencias"] = int(st["assistencias"])
 		st["amarelos"] = int(st.get("amarelos", 0))
 		st["vermelhos"] = int(st.get("vermelhos", 0))
+		st["notaSoma"] = float(st.get("notaSoma", 0.0))
+		st["mvps"] = int(st.get("mvps", 0))
+	for jogador_id in c.get("statsCarreira", {}):
+		var stc: Dictionary = c["statsCarreira"][jogador_id]
+		for campo_st in ["jogos", "gols", "assistencias", "amarelos",
+				"vermelhos", "mvps"]:
+			stc[campo_st] = int(stc.get(campo_st, 0))
+		stc["notaSoma"] = float(stc.get("notaSoma", 0.0))
+	for pais_id in c.get("coeficientes", {}):
+		c["coeficientes"][pais_id] = float(c["coeficientes"][pais_id])
+	for pais_id in c.get("coeficientesPosAnterior", {}):
+		c["coeficientesPosAnterior"][pais_id] = \
+			int(c["coeficientesPosAnterior"][pais_id])
+	for registro in c.get("premiosHistorico", []):
+		registro["temporada"] = int(registro.get("temporada", 0))
 	for e in c.get("eventos", []):
 		e["temporada"] = int(e["temporada"])
 		e["semana"] = int(e["semana"])
@@ -183,6 +198,9 @@ static func _migrar_se_preciso(c: Dictionary) -> bool:
 	# v5 (Lote 4.5): energia cheia, sem lesão/suspensão, tática padrão,
 	# eventos/notícias vazios — quem já tinha os campos mantém
 	Vida.reparar(c)
+	# v6 (Lote 5): notas/MVP zerados, coeficientes iniciais = força do
+	# país, histórico de campeões reconstruído dos eventos quando dá
+	Premios.reparar(c)
 	c["versao"] = Carreiras.VERSAO_SAVE
 	if versao_arquivo < Carreiras.VERSAO_SAVE:
 		Carreiras.adicionar_evento(c, "save_migrado", {

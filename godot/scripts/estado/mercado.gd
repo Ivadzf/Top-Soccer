@@ -289,8 +289,8 @@ static func _validar_compra(carreira: Dictionary, jogador: Dictionary,
 
 static func _fmt(milhoes: float) -> String:
 	if milhoes >= 100.0:
-		return "€ %d mi" % int(roundf(milhoes))
-	return "€ " + ("%.1f" % milhoes).replace(".", ",") + " mi"
+		return "%d mi" % int(roundf(milhoes))
+	return "" + ("%.1f" % milhoes).replace(".", ",") + " mi"
 
 
 ## Proposta de compra do usuário. Retorna {status, mensagem, ...}:
@@ -729,7 +729,7 @@ static func _transferencias_ia(carreira: Dictionary,
 		if preco >= 15 or str(vendedor.get("paisId", "")) == \
 				str(GeradorMundo.clube_do_mundo(carreira["mundo"],
 					str(carreira["clubeId"])).get("paisId", "")):
-			resumo.append("💼 %s: %s → %s (%s)" % [
+			resumo.append("%s: %s → %s (%s)" % [
 				str(alvo["nome"]), str(vendedor.get("nome", "?")),
 				str(comprador["nome"]), _fmt(float(preco))])
 	return resumo
@@ -787,7 +787,7 @@ static func _gerar_propostas(carreira: Dictionary,
 			"semana": int(carreira["semana"]),
 			"expiraSemana": int(carreira["semana"]) + 2,
 		})
-		resumo.append("📩 Proposta do %s por %s: %s (responda em Mercado)" % [
+		resumo.append("Proposta do %s por %s: %s (responda em Propostas e histórico)" % [
 			str(oferta["clubeNome"]), str(jogador["nome"]), _fmt(float(valor))])
 	return resumo
 

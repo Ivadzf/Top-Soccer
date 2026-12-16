@@ -25,7 +25,7 @@ func _elenco(mundo: Dictionary, clube_id: String) -> Array:
 func _init() -> void:
 	var mundo := GeradorMundo.gerar_mundo()
 	var carreira := Carreiras.criar(mundo, "BRA-1", 1)
-	_confere(int(carreira["versao"]) == 5, "save v5 na criação")
+	_confere(int(carreira["versao"]) == 6, "save v6 na criação")
 	_confere(Mercado.janela_aberta(carreira), "janela aberta na semana 1")
 	carreira["semana"] = 6
 	_confere(not Mercado.janela_aberta(carreira), "janela fechada na semana 6")
@@ -280,7 +280,7 @@ func _init() -> void:
 	arquivo.close()
 	var migrada := SaveManager.carregar(2)
 	_confere(not migrada.is_empty(), "save v3 carrega")
-	_confere(int(migrada["versao"]) == 5, "migrou p/ v5")
+	_confere(int(migrada["versao"]) == 6, "migrou p/ v6")
 	_confere(migrada["emprestimos"].is_empty() and
 		migrada["propostasRecebidas"].is_empty(),
 		"migração com empréstimos/propostas vazios")
@@ -292,9 +292,9 @@ func _init() -> void:
 		"multa calculada na migração")
 	_confere(SaveManager.salvar(migrada), "salvar migrada")
 	var relida := SaveManager.carregar(2)
-	_confere(int(relida["versao"]) == 5 and
+	_confere(int(relida["versao"]) == 6 and
 		relida["mundo"]["jogadores"].size() == 3014,
-		"round-trip v5 preserva mundo")
+		"round-trip v6 preserva mundo")
 	SaveManager.apagar(2)
 
 	if _falhas == 0:

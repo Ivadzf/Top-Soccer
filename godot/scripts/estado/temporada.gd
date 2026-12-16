@@ -205,6 +205,10 @@ static func _stats_de(carreira: Dictionary, jogador_id: String) -> Dictionary:
 		st["amarelos"] = 0
 	if not st.has("vermelhos"):
 		st["vermelhos"] = 0
+	if not st.has("notaSoma"):
+		st["notaSoma"] = 0.0
+	if not st.has("mvps"):
+		st["mvps"] = 0
 	return st
 
 
@@ -279,11 +283,15 @@ static func _simular_partida(carreira: Dictionary, partida: Dictionary) -> Dicti
 	})
 	# energia gasta, cartões e lesões dos titulares (Lote 4.5)
 	var vida := Vida.processar_partida(carreira, partida, tit_m, tit_v, rng)
+	# nota 0–10 dos titulares + MVP da partida (Lote 5)
+	var premios_partida := Premios.registrar_partida(
+		carreira, partida, tit_m, tit_v, gols, vida["cartoes"])
 	var titulares_ids: Array = []
 	for j in tit_m + tit_v:
 		titulares_ids.append(str(j["id"]))
 	return {"gols": gols, "cartoes": vida["cartoes"],
-		"titularesIds": titulares_ids}
+		"titularesIds": titulares_ids,
+		"mvp": premios_partida["mvp"], "notas": premios_partida["notas"]}
 
 
 static func _registrar_gols(carreira: Dictionary, partida: Dictionary, tit: Array,
@@ -369,6 +377,7 @@ static func jogar_semana(carreira: Dictionary) -> Dictionary:
 				gols[i]["minuto"] = minutos[i]
 			resultado["detalhe_usuario"] = {
 				"partida": partida, "gols": gols, "cartoes": cartoes,
+				"mvp": simulacao.get("mvp", {}),
 			}
 			carreira["ultimoPosJogo"] = {
 				"temporada": int(carreira["temporada"]),
@@ -385,6 +394,7 @@ static func jogar_semana(carreira: Dictionary) -> Dictionary:
 				"chutesGolVisitante": int(partida.get("chutesGolVisitante", 0)),
 				"gols": gols.duplicate(true),
 				"cartoes": cartoes.duplicate(true),
+				"mvp": (simulacao.get("mvp", {}) as Dictionary).duplicate(true),
 			}
 	resultado["partidas"] = da_semana
 	resultado["treino"] = Gestao.processar_treino_semanal(carreira)
@@ -529,6 +539,8 @@ static func _encerrar_temporada(carreira: Dictionary) -> void:
 	Carreiras.adicionar_evento(carreira, "fim_temporada", {
 		"temporada": str(carreira["temporada"]),
 	})
+	# cerimônia: prêmios/seleções/coeficientes fechados no histórico
+	Premios.fechar_temporada(carreira)
 
 
 static func resumo_fim(carreira: Dictionary) -> Dictionary:

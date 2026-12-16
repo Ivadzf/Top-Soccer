@@ -21,6 +21,18 @@ var _temporada_transferencias: int = 0 # 0 = temporada atual
 
 var _raiz: VBoxContainer
 var _overlay: Control
+# arrasto horizontal livre do hub (qualquer parte da tela)
+var _hub_rolagem: ScrollContainer
+var _arrasto_pressionado: bool = false
+var _arrasto_movendo: bool = false
+var _arrasto_inicio := Vector2.ZERO
+var _arrasto_scroll_inicial: int = 0
+var _botoes_bloqueados: Array = []
+# filtros da tela de estatísticas (Lote 5)
+var _filtro_stats: Dictionary = {
+	"nome": "", "posicao": "", "escopo": "mundo",
+	"ordenacao": "pontos", "carreiraInteira": false,
+}
 
 
 func _ready() -> void:
@@ -56,6 +68,10 @@ func _nova_tela() -> VBoxContainer:
 	for filho in get_children():
 		filho.queue_free()
 	_overlay = null
+	_hub_rolagem = null
+	_arrasto_pressionado = false
+	_arrasto_movendo = false
+	_botoes_bloqueados.clear()
 	var margem := MarginContainer.new()
 	margem.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margem.add_theme_constant_override("margin_left", 28)
@@ -65,6 +81,7 @@ func _nova_tela() -> VBoxContainer:
 	add_child(margem)
 	var rolagem := ScrollContainer.new()
 	rolagem.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	rolagem.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	margem.add_child(rolagem)
 	_raiz = VBoxContainer.new()
 	_raiz.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -75,6 +92,102 @@ func _nova_tela() -> VBoxContainer:
 	var tween := create_tween()
 	tween.tween_property(self, "modulate:a", 1.0, 0.22)
 	return _raiz
+
+
+## Tela do hub: sem rolagem vertical (a grade rola p/ o lado).
+func _nova_tela_hub() -> VBoxContainer:
+	for filho in get_children():
+		filho.queue_free()
+	_overlay = null
+	_hub_rolagem = null
+	_arrasto_pressionado = false
+	_arrasto_movendo = false
+	_botoes_bloqueados.clear()
+	var margem := MarginContainer.new()
+	margem.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margem.add_theme_constant_override("margin_left", 20)
+	margem.add_theme_constant_override("margin_right", 20)
+	margem.add_theme_constant_override("margin_top", 12)
+	margem.add_theme_constant_override("margin_bottom", 12)
+	add_child(margem)
+	_raiz = VBoxContainer.new()
+	_raiz.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_raiz.add_theme_constant_override("separation", 10)
+	margem.add_child(_raiz)
+	modulate.a = 0.0
+	var tween := create_tween()
+	tween.tween_property(self, "modulate:a", 1.0, 0.22)
+	return _raiz
+
+
+## Arrasto horizontal do hub em qualquer parte da tela: toque/clique e
+## arraste p/ o lado revela os outros cartões. Arrastar não dispara
+## clique (botões são bloqueados durante o arrasto); toque curto nos
+## botões continua funcionando normalmente.
+func _input(evento: InputEvent) -> void:
+	if _hub_rolagem == null or not is_instance_valid(_hub_rolagem):
+		return
+	if _overlay != null and is_instance_valid(_overlay):
+		return
+	var posicao := Vector2.ZERO
+	var pressionou := false
+	var soltou := false
+	var moveu := false
+	if evento is InputEventScreenTouch:
+		posicao = evento.position
+		pressionou = evento.pressed
+		soltou = not evento.pressed
+	elif evento is InputEventScreenDrag:
+		posicao = evento.position
+		moveu = true
+	elif evento is InputEventMouseButton and 			evento.button_index == MOUSE_BUTTON_LEFT:
+		posicao = evento.position
+		pressionou = evento.pressed
+		soltou = not evento.pressed
+	elif evento is InputEventMouseMotion and 			(evento.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+		posicao = evento.position
+		moveu = true
+	else:
+		return
+	if pressionou:
+		_arrasto_pressionado = true
+		_arrasto_movendo = false
+		_arrasto_inicio = posicao
+		_arrasto_scroll_inicial = _hub_rolagem.scroll_horizontal
+	elif moveu and _arrasto_pressionado:
+		var delta := posicao - _arrasto_inicio
+		if not _arrasto_movendo and absf(delta.x) > 14.0 and 				absf(delta.x) > absf(delta.y):
+			_arrasto_movendo = true
+			_bloquear_botoes_hub(true)
+		if _arrasto_movendo:
+			_hub_rolagem.scroll_horizontal = int(
+				_arrasto_scroll_inicial - delta.x)
+	elif soltou:
+		_arrasto_pressionado = false
+		if _arrasto_movendo:
+			_arrasto_movendo = false
+			# libera no próximo quadro: o clique do soltar não dispara
+			call_deferred("_bloquear_botoes_hub", false)
+
+
+func _bloquear_botoes_hub(bloquear: bool) -> void:
+	if bloquear:
+		_botoes_bloqueados.clear()
+		_coletar_botoes_hub(_hub_rolagem, _botoes_bloqueados)
+		for b in _botoes_bloqueados:
+			(b as Button).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	else:
+		for b in _botoes_bloqueados:
+			if is_instance_valid(b):
+				(b as Button).mouse_filter = Control.MOUSE_FILTER_STOP
+		_botoes_bloqueados.clear()
+
+
+func _coletar_botoes_hub(no: Node, lista: Array) -> void:
+	if no is Button:
+		lista.append(no)
+	for filho in no.get_children():
+		_coletar_botoes_hub(filho, lista)
 
 
 func _linha(separacao: int = 10) -> HBoxContainer:
@@ -354,9 +467,9 @@ func _contagem_janela() -> Dictionary:
 		var fecha := 4 if Mercado.SEMANAS_JANELA_INICIAL.has(semana) else 10
 		var faltam := fecha - semana
 		if faltam <= 0:
-			return {"texto": "⏳ Fecha esta semana!",
+			return {"texto": "Fecha esta semana!",
 				"urgente": true, "aberta": true}
-		return {"texto": "⏳ Fecha em %d semana%s (semana %d)" % [
+		return {"texto": "Fecha em %d semana%s (semana %d)" % [
 			faltam, "s" if faltam > 1 else "", fecha],
 			"urgente": faltam <= 1, "aberta": true}
 	if semana < 8:
@@ -366,41 +479,104 @@ func _contagem_janela() -> Dictionary:
 		"urgente": false, "aberta": false}
 
 
-## Linha de comparação por setor: DEF 81,0 [barra dupla] 80,3 ▲
-func _linha_comparacao(rotulo: String, meu: float, dele: float) -> HBoxContainer:
-	var linha := _linha(8)
-	var l := Tema.rotulo(rotulo, 15, Tema.TEXTO_SUAVE, true)
-	l.custom_minimum_size = Vector2(44, 0)
+## Linha de comparação por setor: escudo | DEF 81,0 [barra] 80,3 | escudo
+## + delta colorido (+1,2 verde / −3,7 vermelho). Escala relativa 60–100.
+func _linha_comparacao(rotulo: String, meu: float, dele: float,
+		meu_clube: Dictionary = {}, clube_adv: Dictionary = {}) -> HBoxContainer:
+	var linha := _linha(7)
+	if not meu_clube.is_empty():
+		linha.add_child(Tema.Escudo.new(meu_clube, 24))
+	var l := Tema.rotulo(rotulo, 15, Tema.TEXTO, true)
+	l.custom_minimum_size = Vector2(40, 0)
 	linha.add_child(l)
 	var v_meu := Tema.rotulo(Tema.formatar_ger_medio(meu), 15, Tema.TEXTO, true)
-	v_meu.custom_minimum_size = Vector2(46, 0)
+	v_meu.custom_minimum_size = Vector2(44, 0)
 	v_meu.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	linha.add_child(v_meu)
 	linha.add_child(Tema.BarraComparacao.new(meu, dele))
 	var v_dele := Tema.rotulo(Tema.formatar_ger_medio(dele), 15,
 		Tema.TEXTO_SUAVE, true)
-	v_dele.custom_minimum_size = Vector2(46, 0)
+	v_dele.custom_minimum_size = Vector2(44, 0)
 	linha.add_child(v_dele)
-	var seta := "="
-	var cor_seta := Tema.TEXTO_SUAVE
-	if meu > dele + 0.3:
-		seta = "▲"
-		cor_seta = Tema.ACENTO_CLARO
-	elif dele > meu + 0.3:
-		seta = "▼"
-		cor_seta = Tema.PERIGO.lightened(0.15)
-	var rotulo_seta := Tema.rotulo(seta, 15, cor_seta, true)
-	rotulo_seta.custom_minimum_size = Vector2(20, 0)
-	linha.add_child(rotulo_seta)
+	if not clube_adv.is_empty():
+		linha.add_child(Tema.Escudo.new(clube_adv, 24))
+	var delta := meu - dele
+	var texto_delta := ("+" if delta > 0.05 else "") + \
+		Tema.formatar_ger_medio(delta)
+	var cor_delta := Tema.ACENTO_CLARO if delta > 0.05 else \
+		Tema.PERIGO.lightened(0.2) if delta < -0.05 else Tema.TEXTO_SUAVE
+	var rotulo_delta := Tema.rotulo(texto_delta, 15, cor_delta, true)
+	rotulo_delta.custom_minimum_size = Vector2(48, 0)
+	linha.add_child(rotulo_delta)
 	return linha
 
 
-## Hub da carreira (polimento 0.6.1, feedback do Davi): fluxo
-## esquerda→direita em duas faixas de cartões de larguras variadas,
-## como o hub que ele mostrou — Próximo jogo | Gestão | Treinamento,
-## depois Calendário | Mercado | Notícias | Elenco. Hierarquia clara:
-## o próximo jogo é o maior cartão e "Jogar rodada" é o único verde
-## chamativo; amarelo = alerta, azul = navegação.
+## Menu do hub (ícone no cabeçalho): salvar, atalhos do Lote 5 e sair
+## p/ o menu inicial com confirmação — nada de botões no rodapé.
+func _abrir_menu_hub() -> void:
+	_fechar_overlay()
+	var fundo := ColorRect.new()
+	fundo.color = Color(0, 0, 0, 0.62)
+	fundo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(fundo)
+	_overlay = fundo
+	var centro := CenterContainer.new()
+	centro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fundo.add_child(centro)
+	var painel := Tema.cartao()
+	painel.custom_minimum_size = Vector2(460, 0)
+	centro.add_child(painel)
+	var coluna := VBoxContainer.new()
+	coluna.add_theme_constant_override("separation", 10)
+	painel.add_child(coluna)
+	coluna.add_child(Tema.titulo("Menu", 24))
+	coluna.add_child(Tema.rotulo("Carreira · slot %d · Temporada %d · Semana %d" % [
+		int(carreira["slot"]), int(carreira["temporada"]),
+		int(carreira["semana"])], 15))
+	# regra dos selos, legível
+	var linha_selos := _linha(8)
+	linha_selos.add_child(Tema.selo_notificacao("!", Tema.PERIGO))
+	linha_selos.add_child(Tema.rotulo("vermelho = ação urgente", 14))
+	linha_selos.add_child(Tema.selo_notificacao("!", Tema.ALERTA))
+	linha_selos.add_child(Tema.rotulo("amarelo = atenção", 14))
+	coluna.add_child(linha_selos)
+	var salvar := Tema.botao("Salvar agora")
+	salvar.pressed.connect(func() -> void:
+		SaveManager.salvar(carreira)
+		_fechar_overlay()
+		_aviso("Carreira salva"))
+	coluna.add_child(salvar)
+	for item in [["Estatísticas de jogadores", mostrar_estatisticas],
+			["Prêmios e seleção do campeonato", mostrar_premios],
+			["Coeficientes de países", mostrar_coeficientes],
+			["Sala de troféus e dominação", mostrar_trofeus]]:
+		var b := Tema.botao(str(item[0]))
+		var acao: Callable = item[1]
+		b.pressed.connect(func() -> void:
+			_fechar_overlay()
+			acao.call())
+		coluna.add_child(b)
+	var menu_inicial := Tema.botao("Menu inicial", false, true)
+	menu_inicial.pressed.connect(func() -> void:
+		_confirmar("Voltar ao menu inicial?",
+			"A carreira está salva no slot %d. Você pode continuar depois." %
+				int(carreira["slot"]),
+			func() -> void:
+				SaveManager.salvar(carreira)
+				mostrar_inicio()))
+	coluna.add_child(menu_inicial)
+	var fechar := Tema.botao("Fechar")
+	fechar.pressed.connect(_fechar_overlay)
+	coluna.add_child(fechar)
+
+
+## Hub da carreira (Lote 5, feedback do Davi): grade única alinhada
+## de cartões maiores em rolagem horizontal por arrasto livre (em
+## qualquer parte da tela, como no WSC) — Próximo jogo | Gestão |
+## Treinamento | Elenco, depois Calendário | Mercado | Notícias |
+## Prêmios. Sem rolagem vertical nem barra visível; cabeçalho fixo
+## com menu. Verde = ação principal, amarelo = atenção, vermelho =
+## ação urgente, azul = navegação.
 func mostrar_carreira() -> void:
 	var clube := _meu_clube()
 	if clube.is_empty():
@@ -408,8 +584,8 @@ func mostrar_carreira() -> void:
 		return
 	Vida.reparar(carreira)
 	Gestao.reparar(carreira)
-	var coluna := _nova_tela()
-	coluna.add_theme_constant_override("separation", 10)
+	Premios.reparar(carreira)
+	var coluna := _nova_tela_hub()
 	var pais := GeradorMundo.pais_do_mundo(carreira["mundo"], str(clube["paisId"]))
 	var elenco := GeradorMundo.elenco_do_mundo(carreira["mundo"], str(clube["id"]))
 	var craque: Dictionary = {}
@@ -420,19 +596,25 @@ func mostrar_carreira() -> void:
 	var indisponiveis := Vida.indisponiveis(elenco)
 	var propostas: Array = carreira.get("propostasRecebidas", [])
 	var noticias: Array = carreira.get("noticias", [])
+	var treinos: Dictionary = carreira.get("treinos", {})
 
-	# ---- barra do topo: clube, posição (pílula), forma, moral, orçamento
+	# ---- barra do topo fixa: menu, clube, pílulas, orçamento
 	var painel_cabecalho := PanelContainer.new()
 	painel_cabecalho.add_theme_stylebox_override("panel",
 		Tema.estilo_caixa(Tema.CABECALHO_TABELA, 16, Tema.BORDA, 1))
 	coluna.add_child(painel_cabecalho)
-	var cabecalho := _linha(16)
+	var cabecalho := _linha(14)
 	painel_cabecalho.add_child(cabecalho)
-	cabecalho.add_child(Tema.Escudo.new(clube, 56))
+	var botao_menu := Tema.botao_icone("menu", "")
+	botao_menu.custom_minimum_size = Vector2(56, 56)
+	botao_menu.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	botao_menu.pressed.connect(_abrir_menu_hub)
+	cabecalho.add_child(botao_menu)
+	cabecalho.add_child(Tema.Escudo.new(clube, 54))
 	var cab_info := VBoxContainer.new()
 	cab_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cab_info.add_theme_constant_override("separation", 6)
-	cab_info.add_child(Tema.titulo(str(clube["nome"]), 28))
+	cab_info.add_theme_constant_override("separation", 5)
+	cab_info.add_child(Tema.titulo(str(clube["nome"]), 27))
 	var linha_pilulas := _linha(8)
 	linha_pilulas.add_child(Tema.pilula("%s · Temporada %d · Semana %d" % [
 		str(pais.get("nome", "")), int(carreira["temporada"]),
@@ -445,7 +627,7 @@ func mostrar_carreira() -> void:
 			Tema.ACENTO.darkened(0.15), Color.WHITE))
 	var forma := _forma_recente(str(clube["id"]))
 	if not forma.is_empty():
-		linha_pilulas.add_child(Tema.rotulo("Forma", 14))
+		linha_pilulas.add_child(Tema.rotulo("Forma", 14, Tema.TEXTO))
 		for letra in forma:
 			linha_pilulas.add_child(Tema.pilula_forma(str(letra)))
 	var moral := int(carreira.get("moral", 0))
@@ -455,11 +637,9 @@ func mostrar_carreira() -> void:
 	linha_moral.add_child(Tema.Icone.new("moral", 22,
 		Tema.ACENTO_CLARO if moral >= 2 else Tema.OURO if moral >= -1
 		else Tema.PERIGO))
-	var rotulo_moral := Tema.rotulo(
-		"Em alta" if moral >= 2 else "Neutra" if moral >= -1 else "Em baixa",
-		15, Tema.TEXTO, true)
-	linha_moral.add_child(rotulo_moral)
-	# troca o rótulo vazio da pílula pela linha ícone+texto
+	linha_moral.add_child(Tema.rotulo("Moral: " + (
+		"Em alta" if moral >= 2 else "Neutra" if moral >= -1 else "Em baixa"),
+		15, Tema.TEXTO, true))
 	pilula_moral.get_child(0).queue_free()
 	pilula_moral.add_child(linha_moral)
 	linha_pilulas.add_child(pilula_moral)
@@ -467,32 +647,49 @@ func mostrar_carreira() -> void:
 	cabecalho.add_child(cab_info)
 	var cab_direita := VBoxContainer.new()
 	cab_direita.alignment = BoxContainer.ALIGNMENT_CENTER
-	var rotulo_orc := Tema.rotulo("Orçamento", 14)
+	var rotulo_orc := Tema.rotulo("Orçamento", 14, Tema.TEXTO)
 	rotulo_orc.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	cab_direita.add_child(rotulo_orc)
 	var valor_orc := Tema.titulo(
-		Tema.formatar_dinheiro(float(carreira["orcamento"])), 26)
+		Tema.formatar_dinheiro(float(carreira["orcamento"])), 25)
 	valor_orc.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	cab_direita.add_child(valor_orc)
 	cabecalho.add_child(cab_direita)
 
-	# evento da semana em faixa compacta, se houve
-	var eventos: Array = carreira.get("eventosSemana", [])
-	if not eventos.is_empty():
-		coluna.add_child(_cartao_evento(eventos[0]))
+	# ---- grade única 4 colunas × 2 linhas, arrasto horizontal livre
+	var rolagem := ScrollContainer.new()
+	rolagem.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	rolagem.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	rolagem.scroll_deadzone = 10000.0 # arrasto é nosso (_input), em qualquer lugar
+	rolagem.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	coluna.add_child(rolagem)
+	_hub_rolagem = rolagem
+	var grade := GridContainer.new()
+	grade.columns = 4
+	grade.add_theme_constant_override("h_separation", 16)
+	grade.add_theme_constant_override("v_separation", 16)
+	grade.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rolagem.add_child(grade)
+	var larguras := [540.0, 470.0, 410.0, 410.0]
+	var alturas := [300.0, 258.0]
+	var indice_cartao := 0
+	var adicionar_cartao := func(coluna_cartao: VBoxContainer) -> void:
+		var painel := _painel_do_cartao(coluna_cartao)
+		painel.custom_minimum_size = Vector2(
+			larguras[indice_cartao % 4], alturas[indice_cartao / 4])
+		painel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		grade.add_child(painel)
+		indice_cartao += 1
 
-	# ---- faixa 1: Próximo jogo (maior) | Gestão | Treinamento
-	var faixa1 := _linha(16)
-	coluna.add_child(faixa1)
+	# ===== linha 1: Próximo jogo | Gestão | Treinamento | Elenco
 	var cartao_jogo := _cartao_hub("bola", "PRÓXIMO JOGO")
-	_painel_do_cartao(cartao_jogo).size_flags_stretch_ratio = 1.6
-	faixa1.add_child(_painel_do_cartao(cartao_jogo))
+	adicionar_cartao.call(cartao_jogo)
 	if bool(carreira["temporadaEncerrada"]):
-		cartao_jogo.add_child(Tema.titulo("Temporada encerrada 🏆", 22))
+		cartao_jogo.add_child(Tema.titulo("Temporada encerrada", 24))
 		cartao_jogo.add_child(Tema.rotulo(
-			"Veja o resumo e inicie a temporada %d." %
-			(int(carreira["temporada"]) + 1)))
-		var resumo_botao := Tema.botao("Resumo da temporada", true)
+			"Veja a cerimônia de prêmios e inicie a temporada %d." %
+			(int(carreira["temporada"]) + 1), 16, Tema.TEXTO))
+		var resumo_botao := Tema.botao("Cerimônia de prêmios", true)
 		resumo_botao.custom_minimum_size = Vector2(0, 64)
 		resumo_botao.add_theme_font_size_override("font_size", 21)
 		resumo_botao.pressed.connect(mostrar_fim_temporada)
@@ -507,13 +704,12 @@ func mostrar_carreira() -> void:
 			var adversario := visitante if \
 				proxima["mandanteId"] == clube["id"] else mandante
 			var em_casa: bool = proxima["mandanteId"] == clube["id"]
-			# escudos grandes com nome embaixo
-			var linha_confronto := _linha(14)
+			var linha_confronto := _linha(16)
 			linha_confronto.alignment = BoxContainer.ALIGNMENT_CENTER
 			for lado in [mandante, visitante]:
 				var coluna_lado := VBoxContainer.new()
 				coluna_lado.add_theme_constant_override("separation", 2)
-				var escudo := Tema.Escudo.new(lado, 60)
+				var escudo := Tema.Escudo.new(lado, 62)
 				escudo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 				coluna_lado.add_child(escudo)
 				var nome_lado := Tema.rotulo(str(lado.get("nome", "?")),
@@ -528,23 +724,25 @@ func mostrar_carreira() -> void:
 			cartao_jogo.add_child(linha_confronto)
 			var linha_contexto := _linha(8)
 			linha_contexto.alignment = BoxContainer.ALIGNMENT_CENTER
-			linha_contexto.add_child(Tema.pilula("Rodada %d · %s" % [
-				int(proxima["rodada"]), "em casa" if em_casa else "fora"]))
+			linha_contexto.add_child(Tema.pilula("Rodada %d · %s · Liga %s" % [
+				int(proxima["rodada"]), "em casa" if em_casa else "fora",
+				str(pais.get("nome", ""))]))
 			cartao_jogo.add_child(linha_contexto)
-			# comparação por setor: barras lado a lado + seta de vantagem
 			var forca_adv := Temporada.resumo_forca(
 				carreira, str(adversario["id"]))
 			cartao_jogo.add_child(_linha_comparacao("DEF",
-				float(resumo["defesa"]), float(forca_adv["defesa"])))
+				float(resumo["defesa"]), float(forca_adv["defesa"]),
+				clube, adversario))
 			cartao_jogo.add_child(_linha_comparacao("MEI",
-				float(resumo["meio"]), float(forca_adv["meio"])))
+				float(resumo["meio"]), float(forca_adv["meio"]),
+				clube, adversario))
 			cartao_jogo.add_child(_linha_comparacao("ATA",
-				float(resumo["ataque"]), float(forca_adv["ataque"])))
+				float(resumo["ataque"]), float(forca_adv["ataque"]),
+				clube, adversario))
 		else:
 			cartao_jogo.add_child(Tema.rotulo(
-				"Sua liga já acabou; simule as rodadas restantes do mundo."))
-		# único elemento muito chamativo do hub; pós-jogo ao lado,
-		# secundário, sem empurrar a faixa p/ baixo
+				"Sua liga já acabou; simule as rodadas restantes do mundo.",
+				16, Tema.TEXTO))
 		var linha_jogar := _linha(10)
 		var jogar := Tema.botao(_rotulo_jogar_rodada(), true)
 		jogar.custom_minimum_size = Vector2(0, 58)
@@ -553,30 +751,43 @@ func mostrar_carreira() -> void:
 		linha_jogar.add_child(_expandir(jogar))
 		if not carreira.get("ultimoPosJogo", {}).is_empty():
 			var pos_jogo := Tema.botao("Último jogo")
-			pos_jogo.custom_minimum_size = Vector2(170, 58)
+			pos_jogo.custom_minimum_size = Vector2(160, 58)
 			pos_jogo.add_theme_font_size_override("font_size", 16)
 			pos_jogo.pressed.connect(mostrar_pos_jogo)
 			linha_jogar.add_child(pos_jogo)
 		cartao_jogo.add_child(linha_jogar)
 
 	var cartao_gestao := _cartao_hub("gestao", "GESTÃO DO TIME",
-		str(indisponiveis.size()) if not indisponiveis.is_empty() else "",
-		Tema.ALERTA)
-	_painel_do_cartao(cartao_gestao).size_flags_stretch_ratio = 1.15
-	faixa1.add_child(_painel_do_cartao(cartao_gestao))
+		"!" if not indisponiveis.is_empty() else "", Tema.ALERTA)
+	adicionar_cartao.call(cartao_gestao)
 	cartao_gestao.add_child(_linha_info("Formação",
 		str(carreira["escalacao"]["formacao"])))
 	cartao_gestao.add_child(_linha_info("Mentalidade / pressão", "%s / %s" % [
 		str(carreira["mentalidade"]).capitalize(),
 		{"baixa": "Baixa", "media": "Média", "alta": "Alta"}.get(
 			str(carreira["pressao"]), str(carreira["pressao"]))]))
-	cartao_gestao.add_child(_linha_info("GER DEF/MEI/ATA", "%s / %s / %s" % [
-		Tema.formatar_ger_medio(float(resumo["defesa"])),
-		Tema.formatar_ger_medio(float(resumo["meio"])),
-		Tema.formatar_ger_medio(float(resumo["ataque"]))]))
+	# gerais separados em caixinhas, como no WSC
+	var caixinhas := _linha(8)
+	for setor in [["DEF", resumo["defesa"]], ["MEI", resumo["meio"]],
+			["ATA", resumo["ataque"]]]:
+		var caixinha := PanelContainer.new()
+		caixinha.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		caixinha.add_theme_stylebox_override("panel", Tema.estilo_caixa(
+			Tema.CABECALHO_TABELA, 10, Tema.BORDA, 1))
+		var textos_caixa := VBoxContainer.new()
+		textos_caixa.add_theme_constant_override("separation", 0)
+		var rotulo_setor := Tema.rotulo(str(setor[0]), 13, Tema.TEXTO_SUAVE, true)
+		rotulo_setor.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		textos_caixa.add_child(rotulo_setor)
+		var valor_setor := Tema.titulo(
+			Tema.formatar_ger_medio(float(setor[1])), 22)
+		valor_setor.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		textos_caixa.add_child(valor_setor)
+		caixinha.add_child(textos_caixa)
+		caixinhas.add_child(caixinha)
+	cartao_gestao.add_child(caixinhas)
 	var linha_energia := _linha(8)
-	var rotulo_energia := Tema.rotulo("Energia do time", 16)
-	rotulo_energia.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var rotulo_energia := Tema.rotulo("Energia dos titulares", 16, Tema.TEXTO)
 	linha_energia.add_child(rotulo_energia)
 	linha_energia.add_child(Tema.barra_energia(
 		int(roundf(float(resumo["energia"]))), 16))
@@ -585,7 +796,6 @@ func mostrar_carreira() -> void:
 		Tema.cor_energia(int(roundf(float(resumo["energia"])))), true))
 	cartao_gestao.add_child(linha_energia)
 	if not indisponiveis.is_empty():
-		# lesão/suspensão em aviso próprio, não em texto comum
 		var aviso := PanelContainer.new()
 		aviso.add_theme_stylebox_override("panel", Tema.estilo_caixa(
 			Color("3d3420"), 12, Tema.ALERTA, 2))
@@ -594,13 +804,13 @@ func mostrar_carreira() -> void:
 		linha_aviso.add_child(Tema.Icone.new("lesao", 30))
 		var texto_aviso := VBoxContainer.new()
 		texto_aviso.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		texto_aviso.add_child(Tema.rotulo("Desfalques (%d)" %
+		texto_aviso.add_child(Tema.rotulo("Atenção · Desfalques (%d)" %
 			indisponiveis.size(), 15, Color("f0d9a0"), true))
 		var nomes_fora: Array = []
 		for j in indisponiveis:
 			nomes_fora.append("%s (%s)" % [str(j["nome"]),
-				"🚑 %d sem." % int(j.get("lesaoSemanas", 0))
-				if Vida.esta_lesionado(j) else "🟥 suspenso"])
+				"lesionado, %d sem." % int(j.get("lesaoSemanas", 0))
+				if Vida.esta_lesionado(j) else "suspenso"])
 		var rotulo_fora := Tema.rotulo(", ".join(nomes_fora), 15, Tema.TEXTO)
 		rotulo_fora.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		texto_aviso.add_child(rotulo_fora)
@@ -611,17 +821,33 @@ func mostrar_carreira() -> void:
 	escalacao_botao.pressed.connect(mostrar_escalacao)
 	cartao_gestao.add_child(escalacao_botao)
 
-	var treinos: Dictionary = carreira.get("treinos", {})
-	var cartao_treino := _cartao_hub("treino", "TREINAMENTO")
-	_painel_do_cartao(cartao_treino).size_flags_stretch_ratio = 0.9
-	faixa1.add_child(_painel_do_cartao(cartao_treino))
+	var cartao_treino := _cartao_hub("treino", "TREINAMENTO",
+		"!" if treinos.is_empty() else "", Tema.ALERTA)
+	adicionar_cartao.call(cartao_treino)
 	cartao_treino.add_child(_linha_info("Focos ativos",
 		"%d/%d" % [treinos.size(), Gestao.MAX_TREINOS_SIMULTANEOS]))
 	if treinos.is_empty():
-		var dica := Tema.rotulo(
-			"Nenhum foco definido. Abra a ficha de um jogador no elenco e escolha um atributo ou conversão de posição.")
-		dica.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		cartao_treino.add_child(dica)
+		var aviso_treino := Tema.rotulo(
+			"Atenção: nenhum foco ativo nesta semana.", 16,
+			Color("f0d9a0"), true)
+		aviso_treino.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cartao_treino.add_child(aviso_treino)
+		cartao_treino.add_child(Tema.rotulo(
+			"Maior margem p/ evoluir:", 14, Tema.TEXTO_SUAVE, true))
+		var sugestoes: Array = elenco.duplicate()
+		sugestoes.sort_custom(func(x: Dictionary, y: Dictionary) -> bool:
+			return (int(x["potencial"]) - int(x["ger"])) > \
+				(int(y["potencial"]) - int(y["ger"])))
+		for i in mini(3, sugestoes.size()):
+			var sug: Dictionary = sugestoes[i]
+			cartao_treino.add_child(_linha_info(
+				"%s (%s, %d anos)" % [str(sug["nome"]),
+					str(sug["posicao"]), int(sug["idade"])],
+				"GER %d → %d" % [int(sug["ger"]), int(sug["potencial"])]))
+		var definir := Tema.botao("Definir focos", true)
+		definir.custom_minimum_size = Vector2(0, 52)
+		definir.pressed.connect(mostrar_elenco)
+		cartao_treino.add_child(definir)
 	else:
 		var mostrados := 0
 		for jogador_id in treinos.keys():
@@ -644,27 +870,74 @@ func mostrar_carreira() -> void:
 			mostrados += 1
 		if treinos.size() > mostrados:
 			cartao_treino.add_child(Tema.rotulo(
-				"+ %d foco(s) no elenco" % (treinos.size() - mostrados), 14))
-	var treino_botao := Tema.botao("Elenco e focos")
-	treino_botao.custom_minimum_size = Vector2(0, 52)
-	treino_botao.pressed.connect(mostrar_elenco)
-	cartao_treino.add_child(treino_botao)
+				"+ %d foco(s) no elenco" % (treinos.size() - mostrados), 14,
+				Tema.TEXTO))
+		var treino_botao := Tema.botao("Elenco e focos")
+		treino_botao.custom_minimum_size = Vector2(0, 52)
+		treino_botao.pressed.connect(mostrar_elenco)
+		cartao_treino.add_child(treino_botao)
 
-	# ---- faixa 2: Calendário | Mercado | Notícias | Elenco
-	var faixa2 := _linha(16)
-	coluna.add_child(faixa2)
+	var cartao_elenco := _cartao_hub("elenco", "ELENCO",
+		"!" if not indisponiveis.is_empty() else "", Tema.ALERTA)
+	adicionar_cartao.call(cartao_elenco)
+	cartao_elenco.add_child(_linha_info("Jogadores", str(elenco.size())))
+	cartao_elenco.add_child(_linha_info("Craque do time",
+		"%s (%d)" % [str(craque.get("nome", "—")), int(craque.get("ger", 0))]))
+	var stats_craque := Premios.stats_de(carreira, str(craque.get("id", "")))
+	cartao_elenco.add_child(_linha_info("Nota média do craque",
+		Tema.formatar_ger_medio(Premios.nota_media(stats_craque))
+		if int(stats_craque["jogos"]) > 0 else "—"))
+	cartao_elenco.add_child(_linha_info("Energia do elenco",
+		"%d%%" % int(roundf(Vida.energia_media(elenco)))))
+	var valor_elenco := 0.0
+	var idade_soma := 0
+	for j in elenco:
+		valor_elenco += float(j.get("valor", 0.0))
+		idade_soma += int(j["idade"])
+	cartao_elenco.add_child(_linha_info("Valor do elenco",
+		Tema.formatar_dinheiro(valor_elenco)))
+	cartao_elenco.add_child(_linha_info("Idade média",
+		Tema.formatar_ger_medio(float(idade_soma) /
+			float(maxi(1, elenco.size()))) + " anos"))
+	var elenco_botao := Tema.botao("Ver elenco")
+	elenco_botao.custom_minimum_size = Vector2(0, 52)
+	elenco_botao.pressed.connect(mostrar_elenco)
+	cartao_elenco.add_child(elenco_botao)
+
+	# ===== linha 2: Calendário | Mercado | Notícias | Prêmios
 	var cartao_calendario := _cartao_hub("calendario", "CALENDÁRIO")
-	_painel_do_cartao(cartao_calendario).size_flags_stretch_ratio = 1.25
-	faixa2.add_child(_painel_do_cartao(cartao_calendario))
-	var total_semanas := Temporada.total_semanas(carreira)
-	cartao_calendario.add_child(_linha_info("Semana",
-		"%d de %d" % [int(carreira["semana"]), total_semanas]))
-	cartao_calendario.add_child(Tema.barra_progresso(
-		int(roundf(100.0 * float(carreira["semana"]) /
-			maxf(1.0, float(total_semanas)))), Tema.TEXTO_SUAVE, 10))
-	cartao_calendario.add_child(_linha_info("Liga",
-		str(pais.get("nome", ""))))
-	# atalhos numa linha única, com ícones desenhados
+	adicionar_cartao.call(cartao_calendario)
+	var proximos: Array = []
+	for p in carreira["partidas"]:
+		if int(p["golsMandante"]) < 0 and \
+				(p["mandanteId"] == carreira["clubeId"] or
+				p["visitanteId"] == carreira["clubeId"]):
+			proximos.append(p)
+	proximos.sort_custom(func(x: Dictionary, y: Dictionary) -> bool:
+		return int(x["rodada"]) < int(y["rodada"]))
+	if proximos.is_empty():
+		cartao_calendario.add_child(Tema.rotulo(
+			"Sem jogos restantes nesta temporada.", 15, Tema.TEXTO))
+	for i in mini(3, proximos.size()):
+		var p: Dictionary = proximos[i]
+		var em_casa_p: bool = p["mandanteId"] == clube["id"]
+		var adv := GeradorMundo.clube_do_mundo(carreira["mundo"],
+			str(p["visitanteId"] if em_casa_p else p["mandanteId"]))
+		var linha_jogo := _linha(8)
+		var rotulo_semana := Tema.rotulo("S%d" % int(p["rodada"]), 15,
+			Tema.TEXTO_SUAVE, true)
+		rotulo_semana.custom_minimum_size = Vector2(38, 0)
+		linha_jogo.add_child(rotulo_semana)
+		linha_jogo.add_child(Tema.Escudo.new(adv, 26))
+		var nome_adv := Tema.rotulo(str(adv.get("nome", "?")), 16,
+			Tema.TEXTO, true)
+		nome_adv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		linha_jogo.add_child(nome_adv)
+		linha_jogo.add_child(Tema.pilula("Casa" if em_casa_p else "Fora",
+			Tema.NAVEGACAO.darkened(0.1), Tema.TEXTO, 13))
+		linha_jogo.add_child(Tema.rotulo("Liga %s" % str(pais.get("nome", "")),
+			14, Tema.TEXTO_SUAVE))
+		cartao_calendario.add_child(linha_jogo)
 	var atalhos := _linha(8)
 	for item in [["tabela", "Tabela", mostrar_tabela],
 			["resultados", "Resultados", mostrar_resultados],
@@ -678,13 +951,10 @@ func mostrar_carreira() -> void:
 	var cartao_mercado := _cartao_hub("mercado", "MERCADO",
 		str(propostas.size()) if not propostas.is_empty() else "",
 		Tema.PERIGO)
-	_painel_do_cartao(cartao_mercado).size_flags_stretch_ratio = 1.15
-	if bool(contagem["urgente"]):
-		# janela fechando: cartão inteiro ganha destaque amarelo
-		_painel_do_cartao(cartao_mercado).add_theme_stylebox_override(
-			"panel", Tema.estilo_caixa(Tema.CARTAO, 16, Tema.ALERTA, 2))
-	faixa2.add_child(_painel_do_cartao(cartao_mercado))
+	adicionar_cartao.call(cartao_mercado)
 	var linha_janela := _linha(8)
+	linha_janela.add_child(Tema.Icone.new("relogio", 24,
+		Tema.OURO if bool(contagem["urgente"]) else Tema.TEXTO_SUAVE))
 	linha_janela.add_child(Tema.pilula(str(contagem["texto"]),
 		Tema.ALERTA if bool(contagem["urgente"]) else
 		Tema.ACENTO.darkened(0.15) if bool(contagem["aberta"]) else
@@ -692,19 +962,18 @@ func mostrar_carreira() -> void:
 		Color("2a2008") if bool(contagem["urgente"]) else Color.WHITE, 15))
 	cartao_mercado.add_child(linha_janela)
 	if not propostas.is_empty():
-		var botao_propostas := Tema.botao(
-			"📩 %d proposta(s) — responder" % propostas.size(),
-			false, false, true)
+		var botao_propostas := Tema.botao_icone("carta",
+			"Urgente · %d proposta(s) — responder" % propostas.size(), true)
 		botao_propostas.custom_minimum_size = Vector2(0, 52)
 		botao_propostas.pressed.connect(mostrar_propostas)
 		cartao_mercado.add_child(botao_propostas)
 	var botoes_mercado := _linha(8)
-	var mercado_botao := Tema.botao("Mercado")
+	var mercado_botao := Tema.botao("Buscar jogadores")
 	mercado_botao.custom_minimum_size = Vector2(0, 50)
 	mercado_botao.add_theme_font_size_override("font_size", 16)
 	mercado_botao.pressed.connect(mostrar_mercado)
 	botoes_mercado.add_child(_expandir(mercado_botao))
-	var transferencias_botao := Tema.botao("Transferências")
+	var transferencias_botao := Tema.botao("Propostas e histórico")
 	transferencias_botao.custom_minimum_size = Vector2(0, 50)
 	transferencias_botao.add_theme_font_size_override("font_size", 16)
 	transferencias_botao.pressed.connect(mostrar_transferencias)
@@ -712,17 +981,21 @@ func mostrar_carreira() -> void:
 	cartao_mercado.add_child(botoes_mercado)
 
 	var cartao_noticias := _cartao_hub("noticias", "NOTÍCIAS & EVENTOS")
-	# vazio encolhe e mostra resumo útil em vez de ocupar espaço à toa
-	_painel_do_cartao(cartao_noticias).size_flags_stretch_ratio = \
-		0.75 if noticias.is_empty() else 1.0
-	faixa2.add_child(_painel_do_cartao(cartao_noticias))
-	if noticias.is_empty():
-		cartao_noticias.add_child(Tema.rotulo("Sem notícias ainda.", 15))
-		cartao_noticias.add_child(_linha_info("Treino",
-			"%d foco(s) ativo(s)" % treinos.size()))
-		cartao_noticias.add_child(_linha_info("Craque",
-			"%s (%d)" % [str(craque.get("nome", "—")),
-				int(craque.get("ger", 0))]))
+	adicionar_cartao.call(cartao_noticias)
+	var eventos: Array = carreira.get("eventosSemana", [])
+	if not eventos.is_empty():
+		var titulo_evento := Tema.rotulo(str(eventos[0].get("titulo", "Evento")),
+			16, Tema.ACENTO_CLARO, true)
+		titulo_evento.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cartao_noticias.add_child(titulo_evento)
+		var efeito_evento := Tema.rotulo(str(eventos[0].get("efeito", "")),
+			14, Tema.TEXTO)
+		efeito_evento.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cartao_noticias.add_child(efeito_evento)
+	if noticias.is_empty() and eventos.is_empty():
+		cartao_noticias.add_child(Tema.rotulo(
+			"Sem notícias ainda. Jogue uma rodada e a vida acontece.",
+			15, Tema.TEXTO))
 	else:
 		for i in mini(2, noticias.size()):
 			var manchete := Tema.rotulo(str(noticias[i]["titulo"]),
@@ -734,38 +1007,48 @@ func mostrar_carreira() -> void:
 	noticias_botao.pressed.connect(mostrar_noticias)
 	cartao_noticias.add_child(noticias_botao)
 
-	var cartao_elenco := _cartao_hub("elenco", "ELENCO",
-		str(indisponiveis.size()) if not indisponiveis.is_empty() else "",
-		Tema.ALERTA)
-	_painel_do_cartao(cartao_elenco).size_flags_stretch_ratio = 0.9
-	faixa2.add_child(_painel_do_cartao(cartao_elenco))
-	cartao_elenco.add_child(_linha_info("Jogadores", str(elenco.size())))
-	cartao_elenco.add_child(_linha_info("Craque do time",
-		"%s (%d)" % [str(craque.get("nome", "—")), int(craque.get("ger", 0))]))
-	cartao_elenco.add_child(_linha_info("Energia média",
-		"%d%%" % int(roundf(Vida.energia_media(elenco)))))
-	var elenco_botao := Tema.botao("Ver elenco")
-	elenco_botao.custom_minimum_size = Vector2(0, 50)
-	elenco_botao.pressed.connect(mostrar_elenco)
-	cartao_elenco.add_child(elenco_botao)
+	var cartao_premios := _cartao_hub("trofeu", "PRÊMIOS & ESTATÍSTICAS")
+	adicionar_cartao.call(cartao_premios)
+	var destaques_liga := Premios.destaques(carreira, str(clube["paisId"]))
+	if destaques_liga.has("artilheiro"):
+		var art: Dictionary = destaques_liga["artilheiro"]
+		cartao_premios.add_child(_linha_info("Artilheiro da liga",
+			"%s · %d gols" % [str(art["jogador"]["nome"]),
+				int(art["stats"]["gols"])]))
+	if destaques_liga.has("craque"):
+		var craque_liga: Dictionary = destaques_liga["craque"]
+		cartao_premios.add_child(_linha_info("Craque da liga (MVPs)",
+			"%s · %d" % [str(craque_liga["jogador"]["nome"]),
+				int(craque_liga["stats"]["mvps"])]))
+	if destaques_liga.is_empty():
+		cartao_premios.add_child(Tema.rotulo(
+			"Jogue rodadas p/ ver artilheiro, craque e a seleção do campeonato.",
+			15, Tema.TEXTO))
+	var botoes_premios := _linha(8)
+	var premios_botao := Tema.botao("Prêmios e seleção")
+	premios_botao.custom_minimum_size = Vector2(0, 50)
+	premios_botao.add_theme_font_size_override("font_size", 15)
+	premios_botao.pressed.connect(mostrar_premios)
+	botoes_premios.add_child(_expandir(premios_botao))
+	var stats_botao := Tema.botao("Estatísticas")
+	stats_botao.custom_minimum_size = Vector2(0, 50)
+	stats_botao.add_theme_font_size_override("font_size", 15)
+	stats_botao.pressed.connect(mostrar_estatisticas)
+	botoes_premios.add_child(_expandir(stats_botao))
+	cartao_premios.add_child(botoes_premios)
+	var botoes_premios2 := _linha(8)
+	var coef_botao := Tema.botao("Coeficientes")
+	coef_botao.custom_minimum_size = Vector2(0, 50)
+	coef_botao.add_theme_font_size_override("font_size", 15)
+	coef_botao.pressed.connect(mostrar_coeficientes)
+	botoes_premios2.add_child(_expandir(coef_botao))
+	var trofeus_botao := Tema.botao("Troféus")
+	trofeus_botao.custom_minimum_size = Vector2(0, 50)
+	trofeus_botao.add_theme_font_size_override("font_size", 15)
+	trofeus_botao.pressed.connect(mostrar_trofeus)
+	botoes_premios2.add_child(_expandir(trofeus_botao))
+	cartao_premios.add_child(botoes_premios2)
 
-	# ---- rodapé enxuto: slot, salvar, menu (navegação, sem competir)
-	var rodape := _linha(12)
-	coluna.add_child(rodape)
-	rodape.add_child(Tema.pilula("Carreira · slot %d" % int(carreira["slot"])))
-	var espacador := Control.new()
-	espacador.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rodape.add_child(espacador)
-	var salvar := Tema.botao("Salvar agora")
-	salvar.custom_minimum_size = Vector2(190, 50)
-	salvar.pressed.connect(func() -> void:
-		SaveManager.salvar(carreira)
-		_aviso("Carreira salva ✓"))
-	rodape.add_child(salvar)
-	var menu := Tema.botao("Menu inicial")
-	menu.custom_minimum_size = Vector2(190, 50)
-	menu.pressed.connect(mostrar_inicio)
-	rodape.add_child(menu)
 
 
 ## Cartão do evento aleatório da semana (festa, prodígio, etc.).
@@ -934,7 +1217,7 @@ func mostrar_pre_jogo() -> void:
 	confronto.add_child(_coluna_time_pre_jogo(
 		visitante, str(visitante["id"]) == str(clube["id"])))
 	var acoes := _linha(12)
-	var assistir := Tema.botao("Assistir ⚽", true)
+	var assistir := Tema.botao("Assistir partida", true)
 	assistir.pressed.connect(func() -> void: _executar_rodada(true))
 	acoes.add_child(_expandir(assistir))
 	var simular := Tema.botao("Simular direto")
@@ -989,7 +1272,7 @@ func mostrar_pos_jogo() -> void:
 	coluna_eventos.add_child(Tema.titulo("Gols e cartões", 20))
 	var linhas_partida: Array = []
 	for gol in pos.get("gols", []):
-		var texto_gol := "⚽ %d' %s (%s)" % [int(gol.get("minuto", 0)),
+		var texto_gol := "Gol · %d' %s (%s)" % [int(gol.get("minuto", 0)),
 			str(gol["nome"]),
 			str(GeradorMundo.clube_do_mundo(carreira["mundo"],
 				str(gol["clubeId"])).get("nome", "?"))]
@@ -998,7 +1281,7 @@ func mostrar_pos_jogo() -> void:
 		linhas_partida.append([int(gol.get("minuto", 0)), texto_gol])
 	for cartao in pos.get("cartoes", []):
 		linhas_partida.append([int(cartao.get("minuto", 0)), "%s %d' %s (%s)" % [
-			"🟥" if str(cartao["tipo"]) == "vermelho" else "🟨",
+			"Cartão vermelho ·" if str(cartao["tipo"]) == "vermelho" else "Cartão amarelo ·",
 			int(cartao.get("minuto", 0)), str(cartao["nome"]),
 			str(GeradorMundo.clube_do_mundo(carreira["mundo"],
 				str(cartao["clubeId"])).get("nome", "?"))]])
@@ -1041,6 +1324,15 @@ func mostrar_pos_jogo() -> void:
 	coluna_stats.add_child(_linha_info("Chutes a gol",
 		"%d x %d" % [int(pos.get("chutesGolMandante", 0)),
 			int(pos.get("chutesGolVisitante", 0))]))
+	var mvp_partida: Dictionary = pos.get("mvp", {})
+	if not mvp_partida.is_empty():
+		var linha_mvp := _linha(8)
+		linha_mvp.add_child(Tema.Icone.new("estrela", 26))
+		linha_mvp.add_child(Tema.rotulo("Craque do jogo: %s · nota %s" % [
+			str(mvp_partida.get("nome", "?")),
+			Tema.formatar_ger_medio(float(mvp_partida.get("nota", 0.0)))],
+			16, Tema.OURO, true))
+		coluna_stats.add_child(linha_mvp)
 	var resumo_vida: Array = carreira.get("resumoVidaSemana", [])
 	if not resumo_vida.is_empty():
 		coluna_stats.add_child(Tema.titulo("Seu elenco", 18))
@@ -1170,7 +1462,7 @@ func mostrar_resultados() -> void:
 		for linha_mercado in resumo_mercado:
 			coluna.add_child(Tema.rotulo(str(linha_mercado), 16, Tema.TEXTO))
 		if not carreira.get("propostasRecebidas", []).is_empty():
-			var responder := Tema.botao("📩 Responder propostas", true)
+			var responder := Tema.botao("Responder propostas", true)
 			responder.pressed.connect(mostrar_propostas)
 			coluna.add_child(responder)
 
@@ -1273,7 +1565,7 @@ func mostrar_artilharia() -> void:
 	cabecalho.add_child(_celula("#", 0.5, true))
 	cabecalho.add_child(_celula("Jogador", 3.2, true, false))
 	cabecalho.add_child(_celula("Clube", 2.2, true, false))
-	for titulo_coluna in ["J", "G", "A", "🟨", "🟥"]:
+	for titulo_coluna in ["J", "G", "A", "CA", "CV", "Nota", "MVP"]:
 		cabecalho.add_child(_celula(titulo_coluna, 0.7, true))
 	for i in mini(25, lista.size()):
 		var jogador: Dictionary = lista[i]["jogador"]
@@ -1293,6 +1585,9 @@ func mostrar_artilharia() -> void:
 		linha.add_child(_celula(str(int(stats["assistencias"])), 0.7, meu, true, true))
 		linha.add_child(_celula(str(int(stats.get("amarelos", 0))), 0.7, meu, true, true))
 		linha.add_child(_celula(str(int(stats.get("vermelhos", 0))), 0.7, meu, true, true))
+		linha.add_child(_celula(Tema.formatar_ger_medio(
+			Premios.nota_media(stats)), 0.7, true, true, true))
+		linha.add_child(_celula(str(int(stats.get("mvps", 0))), 0.7, meu, true, true))
 
 
 # ---------- Fim de temporada ----------
@@ -1302,50 +1597,166 @@ func mostrar_fim_temporada() -> void:
 	if clube.is_empty():
 		mostrar_inicio()
 		return
+	Premios.reparar(carreira)
 	var coluna := _nova_tela()
 	coluna.add_child(_botao_voltar(mostrar_carreira))
 	var resumo := Temporada.resumo_fim(carreira)
-	coluna.add_child(Tema.titulo("Fim da temporada %d 🏆" % int(resumo["temporada"]), 28))
+	var cabecalho := _linha(10)
+	cabecalho.add_child(Tema.Icone.new("trofeu", 38))
+	cabecalho.add_child(Tema.titulo("Cerimônia de prêmios — temporada %d" %
+		int(resumo["temporada"]), 28))
+	coluna.add_child(cabecalho)
 
 	var campeao := GeradorMundo.clube_do_mundo(
 		carreira["mundo"], str(resumo["campeaoLigaId"]))
 	if not campeao.is_empty():
-		var painel := Tema.cartao()
+		var painel := PanelContainer.new()
+		painel.add_theme_stylebox_override("panel",
+			Tema.estilo_caixa(Tema.CARTAO_CLARO, 16, Tema.OURO, 2))
 		coluna.add_child(painel)
 		var linha := _linha(14)
 		painel.add_child(linha)
-		linha.add_child(Tema.Escudo.new(campeao, 64))
+		linha.add_child(Tema.Escudo.new(campeao, 68))
 		var textos := VBoxContainer.new()
-		textos.add_child(Tema.rotulo("Campeão da sua liga", 15))
-		textos.add_child(Tema.titulo(str(campeao["nome"]), 24))
+		textos.add_child(Tema.rotulo("Campeão da sua liga", 15, Tema.TEXTO))
+		textos.add_child(Tema.titulo(str(campeao["nome"]), 26))
+		textos.add_child(Tema.rotulo("Sua posição: %dº de %d · prêmio %s" % [
+			int(resumo["posicaoJogador"]), int(resumo["totalClubesLiga"]),
+			Tema.formatar_dinheiro(float(resumo["premio"]))],
+			16, Tema.ACENTO_CLARO, true))
 		linha.add_child(textos)
 
-	var painel_resumo := Tema.cartao()
-	coluna.add_child(painel_resumo)
-	var textos_resumo := VBoxContainer.new()
-	textos_resumo.add_theme_constant_override("separation", 6)
-	painel_resumo.add_child(textos_resumo)
-	textos_resumo.add_child(Tema.rotulo("Sua posição: %dº de %d" % [
-		int(resumo["posicaoJogador"]), int(resumo["totalClubesLiga"])], 18, Tema.TEXTO))
-	var artilharia := Temporada.artilharia(carreira, str(clube["paisId"]))
-	if not artilharia.is_empty():
-		var artilheiro: Dictionary = artilharia[0]
-		textos_resumo.add_child(Tema.rotulo("Artilheiro da liga: %s (%d gols)" % [
-			str(artilheiro["jogador"]["nome"]), int(artilheiro["stats"]["gols"])],
-			18, Tema.TEXTO))
-	textos_resumo.add_child(Tema.rotulo("Prêmio pela posição: " +
-		Tema.formatar_dinheiro(float(resumo["premio"])), 18, Tema.ACENTO_CLARO, true))
+	# prêmios fechados no histórico (ou parciais, se algo faltar)
+	var registro := Premios.registro_da_temporada(
+		carreira, int(resumo["temporada"]))
+	var dados_liga: Dictionary = registro.get("ligas", {}).get(clube["paisId"], {})
+	var da_liga: Dictionary = dados_liga.get("premios", {})
+	if da_liga.is_empty():
+		da_liga = Premios.premios_da_liga(carreira, str(clube["paisId"]))
+	var mundial: Dictionary = registro.get("mundial", {})
+	if mundial.is_empty():
+		mundial = Premios.premios_mundiais(carreira)
+	var pais := GeradorMundo.pais_do_mundo(carreira["mundo"], str(clube["paisId"]))
+	var colunas := _linha(16)
+	coluna.add_child(colunas)
+	for caixa_def in [
+			["Prêmios da Liga " + str(pais.get("nome", "")), [
+				["MVP da liga", da_liga.get("mvp", {}),
+					"nota %s" % Tema.formatar_ger_medio(
+						float(da_liga.get("mvp", {}).get("notaMedia", 0.0)))],
+				["Artilheiro", da_liga.get("artilheiro", {}),
+					"%d gols" % int(da_liga.get("artilheiro", {}).get("valor", 0))],
+				["Garçom", da_liga.get("garcom", {}),
+					"%d assist." % int(da_liga.get("garcom", {}).get("valor", 0))],
+				["Melhor goleiro", da_liga.get("goleiro", {}),
+					"nota %s" % Tema.formatar_ger_medio(
+						float(da_liga.get("goleiro", {}).get("notaMedia", 0.0)))],
+				["Revelação", da_liga.get("revelacao", {}),
+					"%d anos" % int(da_liga.get("revelacao", {}).get("idade", 0))],
+			]],
+			["Prêmios mundiais", [
+				["Jogador do Ano", mundial.get("jogadorDoAno", {}),
+					"nota %s" % Tema.formatar_ger_medio(
+						float(mundial.get("jogadorDoAno", {}).get("notaMedia", 0.0)))],
+				["Chuteira de Ouro", mundial.get("chuteiraDeOuro", {}),
+					"%d gols" % int(mundial.get("chuteiraDeOuro", {}).get("valor", 0))],
+				["Goleiro do Ano", mundial.get("goleiroDoAno", {}),
+					"nota %s" % Tema.formatar_ger_medio(
+						float(mundial.get("goleiroDoAno", {}).get("notaMedia", 0.0)))],
+			]]]:
+		var caixa := VBoxContainer.new()
+		caixa.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		caixa.add_theme_constant_override("separation", 8)
+		colunas.add_child(caixa)
+		caixa.add_child(Tema.titulo(str(caixa_def[0]), 21))
+		var painel_caixa := Tema.cartao()
+		caixa.add_child(painel_caixa)
+		var textos_caixa := VBoxContainer.new()
+		textos_caixa.add_theme_constant_override("separation", 8)
+		painel_caixa.add_child(textos_caixa)
+		for item in caixa_def[1]:
+			textos_caixa.add_child(_linha_premio(
+				str(item[0]), item[1], str(item[2])))
 
+	# seleção do campeonato da temporada
+	coluna.add_child(Tema.titulo("Seleção do campeonato", 22))
+	var selecao_registro: Array = dados_liga.get("selecao", [])
+	if selecao_registro.is_empty():
+		for entrada in Premios.selecao_do_campeonato(carreira, str(clube["paisId"])):
+			selecao_registro.append({
+				"posicaoSelecao": str(entrada["posicao"]),
+				"nome": str(entrada["jogador"]["nome"]),
+				"clubeNome": str(GeradorMundo.clube_do_mundo(carreira["mundo"],
+					str(entrada["jogador"]["clubeId"])).get("nome", "?")),
+				"notaMedia": float(entrada["notaMedia"]),
+				"mvpSelecao": bool(entrada["mvp"]),
+			})
+	if selecao_registro.is_empty():
+		coluna.add_child(Tema.rotulo("Sem seleção nesta temporada."))
+	else:
+		var linha_selecao := _linha(8)
+		coluna.add_child(linha_selecao)
+		for i in selecao_registro.size():
+			var entrada: Dictionary = selecao_registro[i]
+			var painel_sel := PanelContainer.new()
+			painel_sel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			painel_sel.add_theme_stylebox_override("panel", Tema.estilo_caixa(
+				Tema.CARTAO_CLARO if bool(entrada.get("mvpSelecao", false))
+				else Tema.CARTAO, 12,
+				Tema.OURO if bool(entrada.get("mvpSelecao", false))
+				else Tema.BORDA, 2 if bool(entrada.get("mvpSelecao", false)) else 1))
+			var textos_sel := VBoxContainer.new()
+			textos_sel.add_theme_constant_override("separation", 1)
+			painel_sel.add_child(textos_sel)
+			var rotulo_pos := Tema.rotulo(str(entrada.get("posicaoSelecao", "")) +
+				(" · MVP" if bool(entrada.get("mvpSelecao", false)) else ""),
+				13, Tema.OURO if bool(entrada.get("mvpSelecao", false))
+				else Tema.TEXTO_SUAVE, true)
+			rotulo_pos.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			textos_sel.add_child(rotulo_pos)
+			var nome_sel := Tema.rotulo(str(entrada.get("nome", "?")),
+				14, Tema.TEXTO, true)
+			nome_sel.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			nome_sel.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			textos_sel.add_child(nome_sel)
+			var nota_sel := Tema.rotulo(Tema.formatar_ger_medio(
+				float(entrada.get("notaMedia", 0.0))), 15, Tema.ACENTO_CLARO, true)
+			nota_sel.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			textos_sel.add_child(nota_sel)
+			linha_selecao.add_child(painel_sel)
+
+	# coeficientes: meu país e o topo do ranking
+	var ranking := Premios.ranking_coeficientes(carreira)
+	for item in ranking:
+		if str(item["pais"]["id"]) == str(clube["paisId"]):
+			var variacao := int(item["variacao"])
+			coluna.add_child(Tema.rotulo(
+				"Coeficiente do %s: %s · %dº do mundo%s" % [
+					str(pais.get("nome", "")),
+					Tema.formatar_ger_medio(float(item["coeficiente"])),
+					int(item["posicao"]),
+					" (subiu %d)" % variacao if variacao > 0 else
+					" (caiu %d)" % -variacao if variacao < 0 else ""],
+				16, Tema.TEXTO, true))
+			break
+
+	var acoes := _linha(12)
 	var nova := Tema.botao(
 		"Iniciar temporada %d" % (int(carreira["temporada"]) + 1), true)
+	nova.custom_minimum_size = Vector2(0, 60)
+	nova.add_theme_font_size_override("font_size", 20)
 	nova.pressed.connect(func() -> void:
 		Temporada.iniciar_nova_temporada(carreira)
 		SaveManager.salvar(carreira)
 		mostrar_carreira())
-	coluna.add_child(nova)
-	var tabela_botao := Tema.botao("Ver tabela final")
+	acoes.add_child(_expandir(nova))
+	var historico_botao := Tema.botao("Premiações históricas")
+	historico_botao.pressed.connect(mostrar_historico_premios)
+	acoes.add_child(_expandir(historico_botao))
+	var tabela_botao := Tema.botao("Tabela final")
 	tabela_botao.pressed.connect(mostrar_tabela)
-	coluna.add_child(tabela_botao)
+	acoes.add_child(_expandir(tabela_botao))
+	coluna.add_child(acoes)
 
 
 # ---------- Elenco e ficha ----------
@@ -1367,6 +1778,14 @@ func _elenco_ordenado(elenco: Array) -> Array:
 				resultado = signi(int(signf(float(x["valor"]) - float(y["valor"]))))
 			"energia":
 				resultado = signi(Vida.energia_de(x) - Vida.energia_de(y))
+			"nota", "mvps":
+				var sx: Dictionary = carreira["stats"].get(x["id"], {})
+				var sy: Dictionary = carreira["stats"].get(y["id"], {})
+				var vx := Premios.nota_media(sx) if chave == "nota" \
+					else float(int(sx.get("mvps", 0)))
+				var vy := Premios.nota_media(sy) if chave == "nota" \
+					else float(int(sy.get("mvps", 0)))
+				resultado = signi(int(signf(vx - vy)))
 			_:
 				resultado = signi(int(x[chave]) - int(y[chave]))
 		return resultado < 0 if crescente else resultado > 0)
@@ -1387,7 +1806,8 @@ func mostrar_elenco() -> void:
 	var colunas: Array = [
 		["Pos", "posicao", 0.9], ["Nome", "nome", 3.2], ["Idade", "idade", 0.9],
 		["GER", "ger", 0.9], ["Pot", "potencial", 0.9], ["Valor", "valor", 1.3],
-		["Energia", "energia", 1.4], ["J/G/A", "", 1.2], ["🟨/🟥", "", 1.0],
+		["Energia", "energia", 1.4], ["J/G/A", "", 1.2], ["CA/CV", "", 1.0],
+		["Nota", "nota", 0.9], ["MVP", "mvps", 0.8],
 	]
 	for coluna_def in colunas:
 		var b := Tema.botao(str(coluna_def[0]) +
@@ -1429,9 +1849,9 @@ func mostrar_elenco() -> void:
 		linha.add_child(selo_pos)
 		var nome_exibido := str(jogador["nome"])
 		if not Gestao.treino_de(carreira, str(jogador["id"])).is_empty():
-			nome_exibido += "  🏋"
+			nome_exibido += "  (treinando)"
 		if bool(jogador.get("aVenda", false)):
-			nome_exibido += "  🏷"
+			nome_exibido += "  (à venda)"
 		if Mercado.esta_emprestado(carreira, str(jogador["id"])):
 			nome_exibido += "  ↩ emprestado"
 		var status := Vida.texto_status(jogador)
@@ -1460,6 +1880,11 @@ func mostrar_elenco() -> void:
 			false, true, true))
 		linha.add_child(_celula("%d/%d" % [int(stats.get("amarelos", 0)),
 			int(stats.get("vermelhos", 0))], 1.0, false, true, true))
+		linha.add_child(_celula(Tema.formatar_ger_medio(
+			Premios.nota_media(stats)) if int(stats["jogos"]) > 0 else "—",
+			0.9, true, true, true))
+		linha.add_child(_celula(str(int(stats.get("mvps", 0))),
+			0.8, false, true, true))
 		# linha inteira clicável
 		var botao_linha := Button.new()
 		botao_linha.flat = true
@@ -1558,7 +1983,7 @@ func _mostrar_ficha(jogador: Dictionary, clube: Dictionary) -> void:
 	if status != "":
 		coluna.add_child(Tema.rotulo(status, 17, Tema.OURO, true))
 	var linha_energia_ficha := _linha(10)
-	var rotulo_energia_ficha := Tema.rotulo("⚡ Energia", 16, Tema.TEXTO, true)
+	var rotulo_energia_ficha := Tema.rotulo("Energia", 16, Tema.TEXTO, true)
 	rotulo_energia_ficha.custom_minimum_size = Vector2(110, 0)
 	linha_energia_ficha.add_child(rotulo_energia_ficha)
 	linha_energia_ficha.add_child(Tema.barra_energia(
@@ -1574,14 +1999,24 @@ func _mostrar_ficha(jogador: Dictionary, clube: Dictionary) -> void:
 			["Multa", Tema.formatar_dinheiro(Mercado.multa_de(jogador))],
 			["Temporada", "%dJ · %dG · %dA" % [int(stats["jogos"]),
 				int(stats["gols"]), int(stats["assistencias"])]],
-			["Cartões", "🟨 %d · 🟥 %d" % [int(stats.get("amarelos", 0)),
-				int(stats.get("vermelhos", 0))]]]:
+			["Cartões", "%d amarelos · %d vermelhos" % [int(stats.get("amarelos", 0)),
+				int(stats.get("vermelhos", 0))]],
+			["Nota média", Tema.formatar_ger_medio(Premios.nota_media(stats))
+				if int(stats["jogos"]) > 0 else "—"],
+			["Craque do jogo", "%d vez(es)" % int(stats.get("mvps", 0))]]:
 		var caixa := VBoxContainer.new()
 		caixa.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		caixa.add_child(Tema.rotulo(str(fato[0]), 13))
 		caixa.add_child(Tema.titulo(str(fato[1]), 18))
 		fatos.add_child(caixa)
 	coluna.add_child(fatos)
+	var stats_carreira := Premios.stats_de(carreira, str(jogador["id"]), true)
+	coluna.add_child(Tema.rotulo(
+		"Carreira: %d jogos · %d gols · %d assistências · nota média %s · %d craque(s) do jogo" % [
+			int(stats_carreira["jogos"]), int(stats_carreira["gols"]),
+			int(stats_carreira["assistencias"]),
+			Tema.formatar_ger_medio(Premios.nota_media(stats_carreira)),
+			int(stats_carreira["mvps"])], 15, Tema.TEXTO))
 
 	for chave in GeradorMundo.ATRIBUTOS:
 		var valor: int = int(jogador["atributos"].get(chave, 0))
@@ -1699,7 +2134,7 @@ func mostrar_escalacao() -> void:
 			16, Tema.ACENTO_CLARO, true))
 	else:
 		coluna.add_child(Tema.rotulo(
-			"Toque num titular e depois num reserva p/ trocar. ⚠ = fora de posição (GER já com penalidade)."))
+			"Toque num titular e depois num reserva p/ trocar. Jogar fora de posição penaliza o GER (já descontado)."))
 
 	# campo tático + reservas lado a lado
 	var area := _linha(12)
@@ -1726,7 +2161,7 @@ func mostrar_escalacao() -> void:
 	rolagem_reservas.add_child(coluna_reservas)
 	coluna_reservas.add_child(Tema.titulo("Reservas", 19))
 	for reserva in Gestao.reservas(carreira):
-		var texto_reserva := "%s  %s · %d · ⚡%d%%" % [
+		var texto_reserva := "%s  %s · %d · energia %d%%" % [
 			str(reserva["posicao"]), str(reserva["nome"]),
 			int(reserva["ger"]), Vida.energia_de(reserva)]
 		var status_reserva := Vida.texto_status(reserva)
@@ -1768,7 +2203,7 @@ func _linha_escalacao_salva(chave: String) -> HBoxContainer:
 	salvar.pressed.connect(func() -> void:
 		Gestao.salvar_escalacao(carreira, chave, campo_nome.text)
 		SaveManager.salvar(carreira)
-		_aviso("Escalação " + chave + " salva ✓")
+		_aviso("Escalação " + chave + " salva.")
 		mostrar_escalacao())
 	linha.add_child(salvar)
 	var aplicar := Tema.botao("Aplicar " + chave, not salva.is_empty())
@@ -1903,7 +2338,7 @@ func _secao_mercado_ficha(coluna: VBoxContainer, jogador: Dictionary,
 	var meu_id := str(carreira.get("clubeId", ""))
 	var emp := Mercado.emprestimo_de(carreira, str(jogador["id"]))
 	coluna.add_child(Tema.titulo("Mercado", 19))
-	coluna.add_child(Tema.rotulo("💼 " + Mercado.texto_janela(carreira), 15,
+	coluna.add_child(Tema.rotulo(Mercado.texto_janela(carreira), 15,
 		Tema.ACENTO_CLARO if Mercado.janela_aberta(carreira) else Tema.TEXTO_SUAVE))
 	if not emp.is_empty():
 		var origem := GeradorMundo.clube_do_mundo(
@@ -1925,7 +2360,7 @@ func _secao_mercado_ficha(coluna: VBoxContainer, jogador: Dictionary,
 		var linha_venda := _linha(8)
 		var a_venda := bool(jogador.get("aVenda", false))
 		var botao_listar := Tema.botao(
-			"🏷 Retirar da venda" if a_venda else "🏷 Colocar à venda", a_venda)
+			"Retirar da venda" if a_venda else "Colocar à venda", a_venda)
 		botao_listar.pressed.connect(func() -> void:
 			var erro := Mercado.alternar_a_venda(carreira, str(jogador["id"]))
 			if erro != "":
@@ -1967,7 +2402,7 @@ func _secao_mercado_ficha(coluna: VBoxContainer, jogador: Dictionary,
 	var observados: Array = carreira.get("observados", [])
 	var observado: bool = observados.has(str(jogador["id"]))
 	var botao_observar := Tema.botao(
-		"★ Na minha lista" if observado else "☆ Observar", observado)
+		"Na minha lista · remover" if observado else "Observar jogador", observado)
 	botao_observar.custom_minimum_size = Vector2(0, 48)
 	botao_observar.pressed.connect(func() -> void:
 		if observados.has(str(jogador["id"])):
@@ -2133,11 +2568,11 @@ func mostrar_mercado() -> void:
 	coluna.add_child(Tema.titulo("Mercado de transferências", 26))
 	var janela_aberta := Mercado.janela_aberta(carreira)
 	coluna.add_child(Tema.rotulo(
-		"💼 %s · Seu orçamento: %s" % [Mercado.texto_janela(carreira),
+		"%s · Seu orçamento: %s" % [Mercado.texto_janela(carreira),
 			Tema.formatar_dinheiro(float(carreira["orcamento"]))],
 		16, Tema.ACENTO_CLARO if janela_aberta else Tema.TEXTO_SUAVE, janela_aberta))
 	if not carreira.get("propostasRecebidas", []).is_empty():
-		var responder := Tema.botao("📩 %d proposta(s) recebida(s) — responder" %
+		var responder := Tema.botao("%d proposta(s) recebida(s) — responder" %
 			carreira["propostasRecebidas"].size(), true)
 		responder.pressed.connect(mostrar_propostas)
 		coluna.add_child(responder)
@@ -2205,7 +2640,7 @@ func mostrar_mercado() -> void:
 		[[5.0, "€ 5 mi"], [15.0, "€ 15 mi"], [30.0, "€ 30 mi"],
 		[60.0, "€ 60 mi"], [999999.0, "todos"]],
 		"valorMax", campo_nome))
-	var botao_venda := Tema.botao("🏷 Só à venda",
+	var botao_venda := Tema.botao("Só à venda",
 		bool(_filtro_mercado.get("apenasAVenda", false)))
 	botao_venda.pressed.connect(func() -> void:
 		_filtro_mercado["apenasAVenda"] = \
@@ -2213,7 +2648,7 @@ func mostrar_mercado() -> void:
 		_filtro_mercado["nome"] = campo_nome.text
 		mostrar_mercado())
 	linha_filtros2.add_child(_expandir(botao_venda))
-	var botao_lista := Tema.botao("★ Minha lista",
+	var botao_lista := Tema.botao("Minha lista",
 		bool(_filtro_mercado.get("apenasObservados", false)))
 	botao_lista.pressed.connect(func() -> void:
 		_filtro_mercado["apenasObservados"] = \
@@ -2277,11 +2712,11 @@ func _linha_mercado(jogador: Dictionary, indice: int = 0) -> PanelContainer:
 	var nome_exibido := "%s · %s" % [str(jogador["nome"]),
 		str(clube_jogador.get("nome", "?"))]
 	if bool(jogador.get("aVenda", false)):
-		nome_exibido += "  🏷"
+		nome_exibido += "  (à venda)"
 	if Mercado.esta_emprestado(carreira, str(jogador["id"])):
 		nome_exibido += "  ↩ emprestado"
 	if carreira.get("observados", []).has(str(jogador["id"])):
-		nome_exibido += "  ★"
+		nome_exibido += "  (observado)"
 	linha.add_child(_celula(nome_exibido, 3.6, true, false, true))
 	linha.add_child(_celula(str(int(jogador["idade"])), 0.8, false, true, true))
 	linha.add_child(_celula(str(int(jogador["ger"])), 0.8, true, true, true))
@@ -2306,8 +2741,8 @@ func _linha_mercado(jogador: Dictionary, indice: int = 0) -> PanelContainer:
 func mostrar_propostas() -> void:
 	var coluna := _nova_tela()
 	coluna.add_child(_botao_voltar(mostrar_carreira))
-	coluna.add_child(Tema.titulo("Propostas recebidas 📩", 26))
-	coluna.add_child(Tema.rotulo("💼 " + Mercado.texto_janela(carreira)))
+	coluna.add_child(Tema.titulo("Propostas recebidas", 26))
+	coluna.add_child(Tema.rotulo(Mercado.texto_janela(carreira)))
 	var propostas: Array = carreira.get("propostasRecebidas", [])
 	if propostas.is_empty():
 		coluna.add_child(Tema.rotulo(
@@ -2476,3 +2911,584 @@ func _tabela_resumo_transferencias(coluna: VBoxContainer,
 			Color("147a36") if saldo > 0 else
 			Tema.PERIGO if saldo < 0 else Tema.TEXTO_ESCURO_SUAVE)
 		linha.add_child(celula_saldo)
+
+# ---------- Lote 5: prêmios, estatísticas, coeficientes, troféus ----------
+
+func _texto_premio(premio: Dictionary) -> String:
+	if premio.is_empty():
+		return "—"
+	return "%s (%s)" % [str(premio.get("nome", "?")),
+		str(premio.get("clubeNome", "?"))]
+
+
+func _cartao_destaque(titulo_texto: String, icone: String,
+		linha: Dictionary, detalhe: String) -> PanelContainer:
+	var painel := Tema.cartao()
+	painel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var coluna := VBoxContainer.new()
+	coluna.add_theme_constant_override("separation", 3)
+	painel.add_child(coluna)
+	var cabecalho := _linha(8)
+	cabecalho.add_child(Tema.Icone.new(icone, 26))
+	cabecalho.add_child(Tema.rotulo(titulo_texto.to_upper(), 14,
+		Tema.TEXTO_SUAVE, true))
+	coluna.add_child(cabecalho)
+	if linha.is_empty():
+		coluna.add_child(Tema.titulo("—", 20))
+		coluna.add_child(Tema.rotulo("sem dados ainda", 14, Tema.TEXTO))
+	else:
+		var jogador: Dictionary = linha["jogador"]
+		var nome := Tema.titulo(str(jogador["nome"]), 20)
+		nome.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		coluna.add_child(nome)
+		var clube_j := GeradorMundo.clube_do_mundo(
+			carreira["mundo"], str(jogador["clubeId"]))
+		coluna.add_child(Tema.rotulo("%s · %s · %s" % [
+			str(jogador["posicao"]), str(clube_j.get("nome", "?")), detalhe],
+			14, Tema.TEXTO))
+	return painel
+
+
+## Estatísticas de todos os jogadores (função 14): cartões de
+## destaque + busca/filtros/ordenação + tabela J/G/A/CA/CV/MVP/nota.
+func mostrar_estatisticas() -> void:
+	var clube := _meu_clube()
+	if clube.is_empty():
+		mostrar_inicio()
+		return
+	Premios.reparar(carreira)
+	var coluna := _nova_tela()
+	coluna.add_child(_botao_voltar(mostrar_carreira))
+	var cabecalho := _linha(10)
+	cabecalho.add_child(Tema.Icone.new("grafico", 36))
+	cabecalho.add_child(Tema.titulo("Estatísticas de jogadores", 28))
+	coluna.add_child(cabecalho)
+
+	var escopo := str(_filtro_stats["escopo"])
+	var liga_filtro := str(clube["paisId"]) if escopo == "liga" else ""
+	var clube_filtro := str(clube["id"]) if escopo == "elenco" else ""
+	var destaques := Premios.destaques(carreira, liga_filtro, clube_filtro)
+	var linha_destaques := _linha(12)
+	coluna.add_child(linha_destaques)
+	var art: Dictionary = destaques.get("artilheiro", {})
+	linha_destaques.add_child(_cartao_destaque("Artilheiro", "bola", art,
+		"%d gols em %d jogos" % [int(art.get("stats", {}).get("gols", 0)),
+			int(art.get("stats", {}).get("jogos", 0))] if not art.is_empty() else ""))
+	var gar: Dictionary = destaques.get("garcom", {})
+	linha_destaques.add_child(_cartao_destaque("Garçom", "gestao", gar,
+		"%d assistências" % int(gar.get("stats", {}).get("assistencias", 0))
+		if not gar.is_empty() else ""))
+	var cra: Dictionary = destaques.get("craque", {})
+	linha_destaques.add_child(_cartao_destaque("Craque do jogo", "estrela", cra,
+		"%d prêmio(s)" % int(cra.get("stats", {}).get("mvps", 0))
+		if not cra.is_empty() else ""))
+	var med: Dictionary = destaques.get("maiorMedia", {})
+	linha_destaques.add_child(_cartao_destaque("Maior média", "medalha", med,
+		"nota %s" % Tema.formatar_ger_medio(float(med.get("notaMedia", 0.0)))
+		if not med.is_empty() else ""))
+
+	# filtros: busca, escopo, posição, ordenação, temporada/carreira
+	var linha_filtros := _linha(8)
+	coluna.add_child(linha_filtros)
+	var busca := LineEdit.new()
+	busca.placeholder_text = "Buscar jogador pelo nome..."
+	busca.text = str(_filtro_stats["nome"])
+	busca.custom_minimum_size = Vector2(200, 50)
+	busca.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	busca.add_theme_font_size_override("font_size", 16)
+	busca.text_submitted.connect(func(texto: String) -> void:
+		_filtro_stats["nome"] = texto
+		mostrar_estatisticas())
+	linha_filtros.add_child(busca)
+	var botao_buscar := Tema.botao("Buscar")
+	botao_buscar.custom_minimum_size = Vector2(100, 50)
+	botao_buscar.pressed.connect(func() -> void:
+		_filtro_stats["nome"] = busca.text
+		mostrar_estatisticas())
+	linha_filtros.add_child(botao_buscar)
+	var rotulos_escopo := {"mundo": "Mundo todo", "liga": "Minha liga",
+		"elenco": "Meu elenco"}
+	var botao_escopo := Tema.botao("Escopo: " + str(rotulos_escopo[escopo]))
+	botao_escopo.custom_minimum_size = Vector2(185, 50)
+	botao_escopo.pressed.connect(func() -> void:
+		var ordem := ["mundo", "liga", "elenco"]
+		_filtro_stats["escopo"] = ordem[
+			(ordem.find(str(_filtro_stats["escopo"])) + 1) % ordem.size()]
+		mostrar_estatisticas())
+	linha_filtros.add_child(botao_escopo)
+	var posicao_atual := str(_filtro_stats["posicao"])
+	var botao_posicao := Tema.botao("Posição: " +
+		(posicao_atual if posicao_atual != "" else "todas"))
+	botao_posicao.custom_minimum_size = Vector2(165, 50)
+	botao_posicao.pressed.connect(func() -> void:
+		var ordem: Array = [""] + GeradorMundo.POSICOES
+		_filtro_stats["posicao"] = ordem[
+			(ordem.find(str(_filtro_stats["posicao"])) + 1) % ordem.size()]
+		mostrar_estatisticas())
+	linha_filtros.add_child(botao_posicao)
+	var rotulos_ordem := {"pontos": "Desempenho", "nota": "Nota média",
+		"gols": "Gols", "assistencias": "Assistências", "mvps": "Craques"}
+	var botao_ordem := Tema.botao("Ordem: " +
+		str(rotulos_ordem[str(_filtro_stats["ordenacao"])]))
+	botao_ordem.custom_minimum_size = Vector2(195, 50)
+	botao_ordem.pressed.connect(func() -> void:
+		var ordem := ["pontos", "nota", "gols", "assistencias", "mvps"]
+		_filtro_stats["ordenacao"] = ordem[
+			(ordem.find(str(_filtro_stats["ordenacao"])) + 1) % ordem.size()]
+		mostrar_estatisticas())
+	linha_filtros.add_child(botao_ordem)
+	var botao_periodo := Tema.botao("Carreira inteira" if
+		bool(_filtro_stats["carreiraInteira"]) else "Só esta temporada")
+	botao_periodo.custom_minimum_size = Vector2(195, 50)
+	botao_periodo.pressed.connect(func() -> void:
+		_filtro_stats["carreiraInteira"] = \
+			not bool(_filtro_stats["carreiraInteira"])
+		mostrar_estatisticas())
+	linha_filtros.add_child(botao_periodo)
+
+	var linhas := Premios.estatisticas(carreira, {
+		"nome": str(_filtro_stats["nome"]),
+		"posicao": posicao_atual,
+		"ligaId": liga_filtro,
+		"clubeId": clube_filtro,
+		"ordenacao": str(_filtro_stats["ordenacao"]),
+		"carreiraInteira": bool(_filtro_stats["carreiraInteira"]),
+		"limite": 60,
+	})
+	coluna.add_child(Tema.rotulo(
+		"%d jogador(es) · toque numa linha p/ abrir a ficha" % linhas.size(),
+		15, Tema.TEXTO))
+	if linhas.is_empty():
+		coluna.add_child(Tema.rotulo(
+			"Ninguém com esses filtros ainda. Jogue rodadas ou limpe a busca."))
+		return
+	var painel_cabecalho := Tema.painel_cabecalho_tabela()
+	coluna.add_child(painel_cabecalho)
+	var cab := _linha(6)
+	painel_cabecalho.add_child(cab)
+	cab.add_child(_celula("#", 0.5, true))
+	cab.add_child(_celula("Jogador", 3.0, true, false))
+	cab.add_child(_celula("Pos", 0.7, true))
+	cab.add_child(_celula("Clube", 2.0, true, false))
+	for titulo_coluna in ["J", "G", "A", "CA", "CV", "MVP", "Nota"]:
+		cab.add_child(_celula(titulo_coluna, 0.7, true))
+	for i in linhas.size():
+		var jogador: Dictionary = linhas[i]["jogador"]
+		var stats: Dictionary = linhas[i]["stats"]
+		var clube_j := GeradorMundo.clube_do_mundo(
+			carreira["mundo"], str(jogador["clubeId"]))
+		var meu: bool = str(jogador["clubeId"]) == str(clube["id"])
+		var painel := Tema.painel_faixa(i, meu)
+		coluna.add_child(painel)
+		var linha := _linha(6)
+		painel.add_child(linha)
+		linha.add_child(_celula(str(i + 1), 0.5, meu, true, true))
+		linha.add_child(_celula(str(jogador["nome"]), 3.0, meu, false, true))
+		linha.add_child(_celula(str(jogador["posicao"]), 0.7, meu, true, true))
+		linha.add_child(_celula(str(clube_j.get("nome", "?")), 2.0, meu, false, true))
+		linha.add_child(_celula(str(int(stats["jogos"])), 0.7, meu, true, true))
+		linha.add_child(_celula(str(int(stats["gols"])), 0.7, true, true, true))
+		linha.add_child(_celula(str(int(stats["assistencias"])), 0.7, meu, true, true))
+		linha.add_child(_celula(str(int(stats.get("amarelos", 0))), 0.7, meu, true, true))
+		linha.add_child(_celula(str(int(stats.get("vermelhos", 0))), 0.7, meu, true, true))
+		linha.add_child(_celula(str(int(stats.get("mvps", 0))), 0.7, meu, true, true))
+		linha.add_child(_celula(Tema.formatar_ger_medio(
+			float(linhas[i]["notaMedia"])), 0.7, true, true, true))
+		var botao_linha := Button.new()
+		botao_linha.flat = true
+		botao_linha.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		botao_linha.focus_mode = Control.FOCUS_NONE
+		var jogador_ref: Dictionary = jogador
+		var clube_ref: Dictionary = clube_j
+		botao_linha.pressed.connect(func() -> void:
+			_origem_ficha = "estatisticas"
+			_mostrar_ficha(jogador_ref, clube_ref))
+		painel.add_child(botao_linha)
+
+
+func _linha_premio(rotulo: String, premio: Dictionary,
+		detalhe: String = "") -> HBoxContainer:
+	var linha := _linha(10)
+	linha.add_child(Tema.Icone.new("medalha", 28))
+	var textos := VBoxContainer.new()
+	textos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	textos.add_theme_constant_override("separation", 0)
+	textos.add_child(Tema.rotulo(rotulo.to_upper(), 13, Tema.TEXTO_SUAVE, true))
+	textos.add_child(Tema.titulo(_texto_premio(premio), 19))
+	linha.add_child(textos)
+	if detalhe != "":
+		linha.add_child(Tema.rotulo(detalhe, 16, Tema.OURO, true))
+	return linha
+
+
+## Prêmios da temporada (função 4) + seleção do campeonato (função 1),
+## parciais durante a temporada e fechados na cerimônia.
+func mostrar_premios() -> void:
+	var clube := _meu_clube()
+	if clube.is_empty():
+		mostrar_inicio()
+		return
+	Premios.reparar(carreira)
+	var coluna := _nova_tela()
+	coluna.add_child(_botao_voltar(mostrar_carreira))
+	var cabecalho := _linha(10)
+	cabecalho.add_child(Tema.Icone.new("trofeu", 36))
+	cabecalho.add_child(Tema.titulo("Prêmios — temporada %d" %
+		int(carreira["temporada"]), 28))
+	coluna.add_child(cabecalho)
+	coluna.add_child(Tema.rotulo(
+		"Parcial até a semana %d; fecha na cerimônia do fim da temporada." %
+			int(carreira["semana"]), 15, Tema.TEXTO))
+
+	var pais := GeradorMundo.pais_do_mundo(carreira["mundo"], str(clube["paisId"]))
+	var colunas := _linha(16)
+	coluna.add_child(colunas)
+	# prêmios da minha liga
+	var caixa_liga := VBoxContainer.new()
+	caixa_liga.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	caixa_liga.add_theme_constant_override("separation", 8)
+	colunas.add_child(caixa_liga)
+	caixa_liga.add_child(Tema.titulo("Liga %s" % str(pais.get("nome", "")), 21))
+	var da_liga := Premios.premios_da_liga(carreira, str(clube["paisId"]))
+	var painel_liga := Tema.cartao()
+	caixa_liga.add_child(painel_liga)
+	var textos_liga := VBoxContainer.new()
+	textos_liga.add_theme_constant_override("separation", 8)
+	painel_liga.add_child(textos_liga)
+	textos_liga.add_child(_linha_premio("MVP da liga", da_liga["mvp"],
+		"nota %s" % Tema.formatar_ger_medio(
+			float(da_liga["mvp"].get("notaMedia", 0.0)))))
+	textos_liga.add_child(_linha_premio("Artilheiro", da_liga["artilheiro"],
+		"%d gols" % int(da_liga["artilheiro"].get("valor", 0))))
+	textos_liga.add_child(_linha_premio("Garçom", da_liga["garcom"],
+		"%d assist." % int(da_liga["garcom"].get("valor", 0))))
+	textos_liga.add_child(_linha_premio("Melhor goleiro", da_liga["goleiro"],
+		"nota %s" % Tema.formatar_ger_medio(
+			float(da_liga["goleiro"].get("notaMedia", 0.0)))))
+	textos_liga.add_child(_linha_premio("Revelação (até 21 anos)",
+		da_liga["revelacao"],
+		"%d anos" % int(da_liga["revelacao"].get("idade", 0))))
+	# mundiais
+	var caixa_mundo := VBoxContainer.new()
+	caixa_mundo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	caixa_mundo.add_theme_constant_override("separation", 8)
+	colunas.add_child(caixa_mundo)
+	caixa_mundo.add_child(Tema.titulo("Mundiais", 21))
+	var mundial := Premios.premios_mundiais(carreira)
+	var painel_mundo := Tema.cartao()
+	caixa_mundo.add_child(painel_mundo)
+	var textos_mundo := VBoxContainer.new()
+	textos_mundo.add_theme_constant_override("separation", 8)
+	painel_mundo.add_child(textos_mundo)
+	textos_mundo.add_child(_linha_premio("Jogador do Ano",
+		mundial["jogadorDoAno"], "nota %s" % Tema.formatar_ger_medio(
+			float(mundial["jogadorDoAno"].get("notaMedia", 0.0)))))
+	textos_mundo.add_child(_linha_premio("Chuteira de Ouro",
+		mundial["chuteiraDeOuro"],
+		"%d gols" % int(mundial["chuteiraDeOuro"].get("valor", 0))))
+	textos_mundo.add_child(_linha_premio("Goleiro do Ano",
+		mundial["goleiroDoAno"], "nota %s" % Tema.formatar_ger_medio(
+			float(mundial["goleiroDoAno"].get("notaMedia", 0.0)))))
+	textos_mundo.add_child(_linha_premio("Garçom mundial",
+		mundial["garcomMundial"],
+		"%d assist." % int(mundial["garcomMundial"].get("valor", 0))))
+	textos_mundo.add_child(_linha_premio("Revelação mundial",
+		mundial["revelacaoMundial"],
+		"%d anos" % int(mundial["revelacaoMundial"].get("idade", 0))))
+
+	# seleção do campeonato
+	coluna.add_child(Tema.titulo("Seleção do campeonato — Liga %s" %
+		str(pais.get("nome", "")), 22))
+	var selecao := Premios.selecao_do_campeonato(carreira, str(clube["paisId"]))
+	if selecao.is_empty():
+		coluna.add_child(Tema.rotulo(
+			"Ainda sem jogos suficientes p/ montar a seleção."))
+	else:
+		var painel_cab := Tema.painel_cabecalho_tabela()
+		coluna.add_child(painel_cab)
+		var cab := _linha(6)
+		painel_cab.add_child(cab)
+		cab.add_child(_celula("Pos", 0.8, true))
+		cab.add_child(_celula("Jogador", 3.0, true, false))
+		cab.add_child(_celula("Clube", 2.0, true, false))
+		for titulo_coluna in ["J", "G", "A", "MVP", "Nota"]:
+			cab.add_child(_celula(titulo_coluna, 0.7, true))
+		for i in selecao.size():
+			var entrada: Dictionary = selecao[i]
+			var jogador: Dictionary = entrada["jogador"]
+			var stats: Dictionary = entrada["stats"]
+			var clube_j := GeradorMundo.clube_do_mundo(
+				carreira["mundo"], str(jogador["clubeId"]))
+			var eh_mvp := bool(entrada["mvp"])
+			var painel := Tema.painel_faixa(i, eh_mvp or
+				str(jogador["clubeId"]) == str(clube["id"]))
+			coluna.add_child(painel)
+			var linha := _linha(6)
+			painel.add_child(linha)
+			linha.add_child(_celula(str(entrada["posicao"]), 0.8, true, true, true))
+			linha.add_child(_celula(str(jogador["nome"]) +
+				("  · MVP" if eh_mvp else ""), 3.0, true, false, true))
+			linha.add_child(_celula(str(clube_j.get("nome", "?")), 2.0,
+				false, false, true))
+			linha.add_child(_celula(str(int(stats["jogos"])), 0.7, false, true, true))
+			linha.add_child(_celula(str(int(stats["gols"])), 0.7, false, true, true))
+			linha.add_child(_celula(str(int(stats["assistencias"])), 0.7, false, true, true))
+			linha.add_child(_celula(str(int(stats.get("mvps", 0))), 0.7, false, true, true))
+			linha.add_child(_celula(Tema.formatar_ger_medio(
+				float(entrada["notaMedia"])), 0.7, true, true, true))
+
+	var acoes := _linha(12)
+	var historico_botao := Tema.botao("Premiações históricas")
+	historico_botao.pressed.connect(mostrar_historico_premios)
+	acoes.add_child(_expandir(historico_botao))
+	var stats_botao := Tema.botao("Estatísticas de jogadores")
+	stats_botao.pressed.connect(mostrar_estatisticas)
+	acoes.add_child(_expandir(stats_botao))
+	coluna.add_child(acoes)
+
+
+## Premiações históricas (função 9): mundiais ano a ano + mais vezes,
+## e os campeões/prêmios da minha liga temporada a temporada.
+func mostrar_historico_premios() -> void:
+	var clube := _meu_clube()
+	if clube.is_empty():
+		mostrar_inicio()
+		return
+	Premios.reparar(carreira)
+	var coluna := _nova_tela()
+	coluna.add_child(_botao_voltar(mostrar_premios))
+	var cabecalho := _linha(10)
+	cabecalho.add_child(Tema.Icone.new("medalha", 36))
+	cabecalho.add_child(Tema.titulo("Premiações históricas", 28))
+	coluna.add_child(cabecalho)
+	var historico: Array = carreira.get("premiosHistorico", [])
+	if historico.is_empty():
+		coluna.add_child(Tema.rotulo(
+			"Nenhuma temporada fechada ainda. Os vencedores entram aqui a cada fim de temporada."))
+		return
+	var colunas := _linha(16)
+	coluna.add_child(colunas)
+	for par in [["Jogador do Ano", "jogadorDoAno"],
+			["Chuteira de Ouro", "chuteiraDeOuro"],
+			["Goleiro do Ano", "goleiroDoAno"]]:
+		var caixa := VBoxContainer.new()
+		caixa.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		caixa.add_theme_constant_override("separation", 6)
+		colunas.add_child(caixa)
+		var painel_titulo := PanelContainer.new()
+		painel_titulo.add_theme_stylebox_override("panel",
+			Tema.estilo_caixa(Tema.OURO.darkened(0.15), 12, Tema.OURO, 1))
+		var rotulo_titulo := Tema.titulo(str(par[0]), 19)
+		rotulo_titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		painel_titulo.add_child(rotulo_titulo)
+		caixa.add_child(painel_titulo)
+		var registros := historico.duplicate()
+		registros.reverse()
+		for i in registros.size():
+			var vencedor: Dictionary = registros[i].get("mundial", {}).get(par[1], {})
+			var painel := Tema.painel_faixa(i)
+			caixa.add_child(painel)
+			var linha := _linha(8)
+			painel.add_child(linha)
+			linha.add_child(_celula(str(int(registros[i]["temporada"])),
+				0.9, true, true, true))
+			linha.add_child(_celula(_texto_premio(vencedor), 3.0,
+				false, false, true))
+		var mais := Premios.mais_vezes(carreira, str(par[1]))
+		if not mais.is_empty():
+			caixa.add_child(Tema.rotulo("Mais vezes: %s (x%d)" % [
+				str(mais[0]["nome"]), int(mais[0]["vezes"])],
+				15, Tema.OURO, true))
+
+	var pais := GeradorMundo.pais_do_mundo(carreira["mundo"], str(clube["paisId"]))
+	coluna.add_child(Tema.titulo("Liga %s — campeões e prêmios" %
+		str(pais.get("nome", "")), 22))
+	var registros2 := historico.duplicate()
+	registros2.reverse()
+	for i in registros2.size():
+		var registro: Dictionary = registros2[i]
+		var campeao_id := str(registro.get("campeoes", {}).get(clube["paisId"], ""))
+		var campeao := GeradorMundo.clube_do_mundo(carreira["mundo"], campeao_id)
+		var dados_liga: Dictionary = registro.get("ligas", {}).get(clube["paisId"], {})
+		var premios_liga: Dictionary = dados_liga.get("premios", {})
+		var painel := Tema.painel_faixa(i, campeao_id == str(clube["id"]))
+		coluna.add_child(painel)
+		var textos := VBoxContainer.new()
+		textos.add_theme_constant_override("separation", 2)
+		painel.add_child(textos)
+		textos.add_child(Tema.rotulo("%d · Campeão: %s" % [
+			int(registro["temporada"]),
+			str(campeao.get("nome", "—"))], 17, Tema.TEXTO_ESCURO, true))
+		if not premios_liga.is_empty():
+			textos.add_child(Tema.rotulo(
+				"MVP: %s · Artilheiro: %s (%d) · Garçom: %s (%d) · Goleiro: %s · Revelação: %s" % [
+					_texto_premio(premios_liga.get("mvp", {})),
+					_texto_premio(premios_liga.get("artilheiro", {})),
+					int(premios_liga.get("artilheiro", {}).get("valor", 0)),
+					_texto_premio(premios_liga.get("garcom", {})),
+					int(premios_liga.get("garcom", {}).get("valor", 0)),
+					_texto_premio(premios_liga.get("goleiro", {})),
+					_texto_premio(premios_liga.get("revelacao", {}))],
+				14, Tema.TEXTO_ESCURO_SUAVE))
+
+
+## Coeficientes de países (função 13): ranking, variação e prestígio.
+func mostrar_coeficientes() -> void:
+	var clube := _meu_clube()
+	if clube.is_empty():
+		mostrar_inicio()
+		return
+	Premios.reparar(carreira)
+	var coluna := _nova_tela()
+	coluna.add_child(_botao_voltar(mostrar_carreira))
+	var cabecalho := _linha(10)
+	cabecalho.add_child(Tema.Icone.new("globo", 36))
+	cabecalho.add_child(Tema.titulo("Coeficientes de países", 28))
+	coluna.add_child(cabecalho)
+	coluna.add_child(Tema.rotulo(
+		"Desempenho dos clubes de cada país (GER da liga, campeão, gols e prêmios mundiais). Recalcula a cada fim de temporada; o prestígio resume a força da liga.",
+		15, Tema.TEXTO))
+	var painel_cab := Tema.painel_cabecalho_tabela()
+	coluna.add_child(painel_cab)
+	var cab := _linha(6)
+	painel_cab.add_child(cab)
+	cab.add_child(_celula("#", 0.5, true))
+	cab.add_child(_celula("País", 2.6, true, false))
+	cab.add_child(_celula("Continente", 2.2, true, false))
+	cab.add_child(_celula("Clubes", 0.9, true))
+	cab.add_child(_celula("Coeficiente", 1.3, true))
+	cab.add_child(_celula("Variação", 1.1, true))
+	cab.add_child(_celula("Prestígio", 1.4, true))
+	var ranking := Premios.ranking_coeficientes(carreira)
+	for i in ranking.size():
+		var item: Dictionary = ranking[i]
+		var pais_item: Dictionary = item["pais"]
+		var meu_pais: bool = str(pais_item["id"]) == str(clube["paisId"])
+		var painel := Tema.painel_faixa(i, meu_pais)
+		coluna.add_child(painel)
+		var linha := _linha(6)
+		painel.add_child(linha)
+		linha.add_child(_celula(str(int(item["posicao"])), 0.5, meu_pais, true, true))
+		linha.add_child(_celula(str(pais_item["nome"]), 2.6, meu_pais, false, true))
+		linha.add_child(_celula(str(pais_item["continente"]), 2.2, false, false, true))
+		linha.add_child(_celula(str(int(item["clubes"])), 0.9, false, true, true))
+		linha.add_child(_celula(Tema.formatar_ger_medio(
+			float(item["coeficiente"])), 1.3, true, true, true))
+		var variacao := int(item["variacao"])
+		var texto_variacao := "—" if variacao == 0 else \
+			("subiu %d" % variacao if variacao > 0 else "caiu %d" % -variacao)
+		var celula_variacao := _celula(texto_variacao, 1.1, variacao != 0, true, true)
+		if variacao > 0:
+			celula_variacao.add_theme_color_override("font_color",
+				Tema.ACENTO.darkened(0.2))
+		elif variacao < 0:
+			celula_variacao.add_theme_color_override("font_color",
+				Tema.PERIGO.darkened(0.15))
+		linha.add_child(celula_variacao)
+		var caixa_estrelas := _linha(2)
+		caixa_estrelas.alignment = BoxContainer.ALIGNMENT_CENTER
+		caixa_estrelas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		caixa_estrelas.size_flags_stretch_ratio = 1.4
+		for e in 5:
+			var estrela := Tema.Icone.new("estrela", 20,
+				Tema.OURO if e < int(item["prestigio"]) else Tema.TEXTO_SUAVE)
+			if e >= int(item["prestigio"]):
+				estrela.modulate.a = 0.3
+			caixa_estrelas.add_child(estrela)
+		linha.add_child(caixa_estrelas)
+
+
+## Sala de troféus, dominação e perfil do técnico.
+func mostrar_trofeus() -> void:
+	var clube := _meu_clube()
+	if clube.is_empty():
+		mostrar_inicio()
+		return
+	Premios.reparar(carreira)
+	var sala := Premios.sala_de_trofeus(carreira)
+	var coluna := _nova_tela()
+	coluna.add_child(_botao_voltar(mostrar_carreira))
+	var cabecalho := _linha(10)
+	cabecalho.add_child(Tema.Icone.new("trofeu", 36))
+	cabecalho.add_child(Tema.titulo("Sala de troféus — " + str(clube["nome"]), 28))
+	coluna.add_child(cabecalho)
+
+	var colunas := _linha(16)
+	coluna.add_child(colunas)
+	var caixa_trofeus := VBoxContainer.new()
+	caixa_trofeus.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	caixa_trofeus.add_theme_constant_override("separation", 8)
+	colunas.add_child(caixa_trofeus)
+	caixa_trofeus.add_child(Tema.titulo("Troféus e conquistas", 21))
+	var painel_t := Tema.cartao()
+	caixa_trofeus.add_child(painel_t)
+	var textos_t := VBoxContainer.new()
+	textos_t.add_theme_constant_override("separation", 6)
+	painel_t.add_child(textos_t)
+	textos_t.add_child(_linha_info("Títulos de liga",
+		"%d" % (sala["titulos"] as Array).size()))
+	textos_t.add_child(_linha_info("Países conquistados",
+		"%d de %d (%d%%)" % [int(sala["paisesVencidos"]),
+			int(sala["totalPaises"]), int(sala["dominacaoPct"])]))
+	textos_t.add_child(Tema.barra_progresso(int(sala["dominacaoPct"]),
+		Tema.OURO, 14))
+	textos_t.add_child(_linha_info("Prêmios individuais do elenco",
+		"%d" % int(sala["premiosClube"])))
+	textos_t.add_child(_linha_info("Jogadores em seleções do campeonato",
+		"%d" % int(sala["selecoesClube"])))
+	if (sala["titulos"] as Array).is_empty():
+		textos_t.add_child(Tema.rotulo(
+			"Nenhum título ainda. Vença sua liga p/ começar a coleção.",
+			15, Tema.TEXTO))
+	else:
+		for titulo in sala["titulos"]:
+			var pais_titulo := GeradorMundo.pais_do_mundo(
+				carreira["mundo"], str(titulo["ligaId"]))
+			textos_t.add_child(Tema.rotulo("Campeão da Liga %s em %d" % [
+				str(pais_titulo.get("nome", titulo["ligaId"])),
+				int(titulo["temporada"])], 15, Tema.OURO, true))
+
+	var caixa_tecnico := VBoxContainer.new()
+	caixa_tecnico.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	caixa_tecnico.add_theme_constant_override("separation", 8)
+	colunas.add_child(caixa_tecnico)
+	caixa_tecnico.add_child(Tema.titulo("Perfil do técnico", 21))
+	var painel_tec := Tema.cartao()
+	caixa_tecnico.add_child(painel_tec)
+	var textos_tec := VBoxContainer.new()
+	textos_tec.add_theme_constant_override("separation", 6)
+	painel_tec.add_child(textos_tec)
+	var tecnico: Dictionary = sala["tecnico"]
+	textos_tec.add_child(_linha_info("Temporadas", str(int(tecnico["temporadas"]))))
+	textos_tec.add_child(_linha_info("Jogos", str(int(tecnico["jogos"]))))
+	textos_tec.add_child(_linha_info("Vitórias / Empates / Derrotas",
+		"%d / %d / %d" % [int(tecnico["vitorias"]), int(tecnico["empates"]),
+			int(tecnico["derrotas"])]))
+	textos_tec.add_child(_linha_info("Gols pró / contra",
+		"%d / %d" % [int(tecnico["golsPro"]), int(tecnico["golsContra"])]))
+	textos_tec.add_child(_linha_info("Títulos", str(int(tecnico["titulos"]))))
+	var aproveitamento := 0
+	if int(tecnico["jogos"]) > 0:
+		aproveitamento = int(roundf(100.0 *
+			float(int(tecnico["vitorias"]) * 3 + int(tecnico["empates"])) /
+			float(int(tecnico["jogos"]) * 3)))
+	textos_tec.add_child(_linha_info("Aproveitamento", "%d%%" % aproveitamento))
+
+	coluna.add_child(Tema.titulo("Dominação mundial", 22))
+	coluna.add_child(Tema.rotulo(
+		"%d%% dos países já tiveram seu clube como campeão de liga." %
+			int(sala["dominacaoPct"]), 16, Tema.TEXTO))
+	var continentes: Dictionary = sala["continentes"]
+	for continente in continentes:
+		var dados: Dictionary = continentes[continente]
+		var linha := _linha(10)
+		var nome_cont := Tema.rotulo(str(continente), 16, Tema.TEXTO, true)
+		nome_cont.custom_minimum_size = Vector2(220, 0)
+		linha.add_child(nome_cont)
+		var pct := int(roundf(100.0 * float(int(dados["vencidos"])) /
+			float(maxi(1, int(dados["total"])))))
+		linha.add_child(Tema.barra_progresso(pct, Tema.ACENTO_CLARO, 14))
+		linha.add_child(Tema.rotulo("%d/%d países · %d%%" % [
+			int(dados["vencidos"]), int(dados["total"]), pct],
+			15, Tema.TEXTO, true))
+		coluna.add_child(linha)

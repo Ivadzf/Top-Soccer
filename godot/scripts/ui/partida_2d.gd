@@ -193,7 +193,7 @@ func _aplicar_gol(gol: Dictionary, mostrar_banner: bool) -> void:
 		_placar_v += 1
 	_atualizar_placar()
 	if mostrar_banner:
-		var texto := "⚽ GOL! %s %d'" % [str(gol["nome"]), int(gol["minuto"])]
+		var texto := "GOL! %s %d'" % [str(gol["nome"]), int(gol["minuto"])]
 		if str(gol.get("assistenteNome", "")) != "":
 			texto += "\nassistência de " + str(gol["assistenteNome"])
 		_rotulo_banner.text = texto
@@ -205,11 +205,11 @@ func _aplicar_cartao(cartao: Dictionary, mostrar_banner: bool) -> void:
 	if str(cartao.get("tipo", "")) == "vermelho":
 		_expulsos[str(cartao["jogadorId"])] = true
 	if mostrar_banner:
-		var icone := "🟥" if str(cartao.get("tipo", "")) == "vermelho" else "🟨"
+		var icone := "CARTÃO VERMELHO" if str(cartao.get("tipo", "")) == "vermelho" else "Cartão amarelo"
 		_rotulo_banner.text = "%s %s %d'" % [icone, str(cartao["nome"]),
 			int(cartao["minuto"])]
 		_rotulo_banner.add_theme_color_override("font_color",
-			Tema.PERIGO if icone == "🟥" else Tema.OURO)
+			Tema.PERIGO if icone == "CARTÃO VERMELHO" else Tema.OURO)
 		_banner_tempo = 2.0
 
 

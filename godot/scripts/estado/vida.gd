@@ -89,12 +89,12 @@ static func disponivel(jogador: Dictionary) -> bool:
 static func texto_status(jogador: Dictionary) -> String:
 	if esta_lesionado(jogador):
 		var semanas := int(jogador["lesaoSemanas"])
-		return "🚑 lesionado · %d semana%s" % [semanas, "s" if semanas > 1 else ""]
+		return "Lesionado · %d semana%s" % [semanas, "s" if semanas > 1 else ""]
 	if esta_suspenso(jogador):
 		var jogos := int(jogador["suspensao"])
-		return "🟥 suspenso · %d jogo%s" % [jogos, "s" if jogos > 1 else ""]
+		return "Suspenso · %d jogo%s" % [jogos, "s" if jogos > 1 else ""]
 	if energia_de(jogador) < 45:
-		return "🥵 muito cansado"
+		return "Muito cansado"
 	return ""
 
 
@@ -208,6 +208,10 @@ static func _stats_de(carreira: Dictionary, jogador_id: String) -> Dictionary:
 		st["amarelos"] = 0
 	if not st.has("vermelhos"):
 		st["vermelhos"] = 0
+	if not st.has("notaSoma"):
+		st["notaSoma"] = 0.0
+	if not st.has("mvps"):
+		st["mvps"] = 0
 	return st
 
 
@@ -387,10 +391,10 @@ static func _aplicar_cartao(carreira: Dictionary, partida: Dictionary,
 	})
 	if clube_id == str(carreira["clubeId"]):
 		if tipo == "vermelho":
-			_resumo_usuario(carreira, "🟥 %s foi expulso aos %d' e está suspenso do próximo jogo." % [
+			_resumo_usuario(carreira, "%s foi expulso aos %d' e está suspenso do próximo jogo." % [
 				str(jogador["nome"]), minuto])
 		elif suspensao_nova > 0:
-			_resumo_usuario(carreira, "🟨 %s completou %d amarelos e está suspenso do próximo jogo." % [
+			_resumo_usuario(carreira, "%s completou %d amarelos e está suspenso do próximo jogo." % [
 				str(jogador["nome"]), AMARELOS_PARA_SUSPENSAO])
 
 
@@ -437,12 +441,12 @@ static func _sortear_lesoes(carreira: Dictionary, partida: Dictionary,
 			"gravidade": gravidade,
 		})
 		if clube_id == str(carreira["clubeId"]):
-			var texto := "🚑 %s se lesionou (%s) e fica fora por %d semana%s." % [
+			var texto := "%s se lesionou (%s) e fica fora por %d semana%s." % [
 				str(jogador["nome"]), gravidade, semanas,
 				"s" if semanas > 1 else ""]
 			_resumo_usuario(carreira, texto)
 			if gravidade != "leve":
-				_noticia(carreira, "🚑 Lesão no elenco", texto, "negativo")
+				_noticia(carreira, "Lesão no elenco", texto, "negativo")
 
 
 # ---------- Semana: snapshot, recuperação e retornos ----------
@@ -489,14 +493,14 @@ static func encerrar_semana(carreira: Dictionary, snapshot: Dictionary,
 			jogador["lesaoSemanas"] = int(jogador["lesaoSemanas"]) - 1
 			if not esta_lesionado(jogador) and meu:
 				_resumo_usuario(carreira,
-					"✅ %s se recuperou da lesão e está à disposição." %
+					"%s se recuperou da lesão e está à disposição." %
 					str(jogador["nome"]))
 		if clube_jogou and int(antes.get("suspensao", 0)) > 0 and \
 				esta_suspenso(jogador):
 			jogador["suspensao"] = int(jogador["suspensao"]) - 1
 			if not esta_suspenso(jogador) and meu:
 				_resumo_usuario(carreira,
-					"✅ %s cumpriu a suspensão e está à disposição." %
+					"%s cumpriu a suspensão e está à disposição." %
 					str(jogador["nome"]))
 	var moral := int(carreira["moral"])
 	if moral > 0:
@@ -524,23 +528,23 @@ static func resetar_virada(carreira: Dictionary) -> void:
 # Catálogo original: id, título, tipo e peso do sorteio. O texto e o
 # efeito são montados em aplicar_evento (dependem do elenco/momento).
 const CATALOGO_EVENTOS: Array = [
-	{"id": "festa_elenco", "titulo": "🎉 Noite de festa", "tipo": "negativo", "peso": 3},
-	{"id": "prodigio", "titulo": "⭐ Prodígio no seu time", "tipo": "positivo", "peso": 2},
-	{"id": "patrocinio", "titulo": "💰 Patrocínio novo", "tipo": "positivo", "peso": 3},
-	{"id": "torcida_embalada", "titulo": "📣 Torcida embalada", "tipo": "positivo", "peso": 3},
-	{"id": "gripe_vestiario", "titulo": "🤧 Gripe no vestiário", "tipo": "negativo", "peso": 2},
-	{"id": "treino_extra", "titulo": "🏋 Treino extra", "tipo": "neutro", "peso": 3},
-	{"id": "craque_motivado", "titulo": "🔥 Craque motivado", "tipo": "positivo", "peso": 3},
-	{"id": "viagem_cansativa", "titulo": "🚌 Viagem cansativa", "tipo": "negativo", "peso": 3},
-	{"id": "medico_milagre", "titulo": "🩺 Departamento médico voando", "tipo": "positivo", "peso": 2},
-	{"id": "multa_federacao", "titulo": "🧾 Multa da federação", "tipo": "negativo", "peso": 2},
-	{"id": "jovens_base", "titulo": "🌱 Base em alta", "tipo": "positivo", "peso": 2},
-	{"id": "imprensa_pressao", "titulo": "📰 Pressão da imprensa", "tipo": "negativo", "peso": 3},
-	{"id": "churrasco_uniao", "titulo": "🍖 Churrasco da união", "tipo": "positivo", "peso": 3},
-	{"id": "equipamento_novo", "titulo": "👟 Equipamento novo", "tipo": "neutro", "peso": 2},
-	{"id": "boato_transferencia", "titulo": "👀 Boato de transferência", "tipo": "neutro", "peso": 3},
-	{"id": "dia_livre", "titulo": "🌴 Dia livre merecido", "tipo": "positivo", "peso": 2},
-	{"id": "campo_pesado", "titulo": "🌧 Campo pesado no treino", "tipo": "negativo", "peso": 2},
+	{"id": "festa_elenco", "titulo": "Noite de festa", "tipo": "negativo", "peso": 3},
+	{"id": "prodigio", "titulo": "Prodígio no seu time", "tipo": "positivo", "peso": 2},
+	{"id": "patrocinio", "titulo": "Patrocínio novo", "tipo": "positivo", "peso": 3},
+	{"id": "torcida_embalada", "titulo": "Torcida embalada", "tipo": "positivo", "peso": 3},
+	{"id": "gripe_vestiario", "titulo": "Gripe no vestiário", "tipo": "negativo", "peso": 2},
+	{"id": "treino_extra", "titulo": "Treino extra", "tipo": "neutro", "peso": 3},
+	{"id": "craque_motivado", "titulo": "Craque motivado", "tipo": "positivo", "peso": 3},
+	{"id": "viagem_cansativa", "titulo": "Viagem cansativa", "tipo": "negativo", "peso": 3},
+	{"id": "medico_milagre", "titulo": "Departamento médico voando", "tipo": "positivo", "peso": 2},
+	{"id": "multa_federacao", "titulo": "Multa da federação", "tipo": "negativo", "peso": 2},
+	{"id": "jovens_base", "titulo": "Base em alta", "tipo": "positivo", "peso": 2},
+	{"id": "imprensa_pressao", "titulo": "Pressão da imprensa", "tipo": "negativo", "peso": 3},
+	{"id": "churrasco_uniao", "titulo": "Churrasco da união", "tipo": "positivo", "peso": 3},
+	{"id": "equipamento_novo", "titulo": "Equipamento novo", "tipo": "neutro", "peso": 2},
+	{"id": "boato_transferencia", "titulo": "Boato de transferência", "tipo": "neutro", "peso": 3},
+	{"id": "dia_livre", "titulo": "Dia livre merecido", "tipo": "positivo", "peso": 2},
+	{"id": "campo_pesado", "titulo": "Campo pesado no treino", "tipo": "negativo", "peso": 2},
 ]
 
 
@@ -568,7 +572,7 @@ static func _ajustar_orcamento(carreira: Dictionary, delta: int) -> void:
 
 
 static func _fmt_dinheiro(milhoes: int) -> String:
-	return "€ %d mi" % milhoes
+	return "%d mi" % milhoes
 
 
 ## Sorteia (ou não) o evento da semana do clube do jogador, aplica o

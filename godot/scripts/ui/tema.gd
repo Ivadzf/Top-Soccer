@@ -8,13 +8,15 @@ extends RefCounted
 # ação principal, amarelo só p/ alerta, azul p/ navegação, tabelas
 # com faixas claras e cabeçalho escuro, ícones desenhados em código.
 
-const FUNDO := Color("0a1624")
-const FUNDO_2 := Color("122740")
-const CARTAO := Color("152e47")
-const CARTAO_CLARO := Color("1d3d5c")
-const BORDA := Color("33526f")
-const TEXTO := Color("edf2f7")
-const TEXTO_SUAVE := Color("a7bccd")
+const FUNDO := Color("08121f")
+const FUNDO_2 := Color("0e2036")
+# cartão bem distinto do fundo (feedback do Davi: eram iguais)
+const CARTAO := Color("1e4066")
+const CARTAO_CLARO := Color("2a5280")
+const BORDA := Color("4d7296")
+const TEXTO := Color("f2f6fb")
+# rótulos clareados: o cinza-azulado tinha pouco contraste no escuro
+const TEXTO_SUAVE := Color("c7d7e8")
 const ACENTO := Color("2e9e57")
 const ACENTO_CLARO := Color("74bd8d")
 const ACENTO_TEXTO := Color("0b2416")
@@ -190,16 +192,18 @@ static func pilula_forma(letra: String) -> PanelContainer:
 
 
 ## Botão de navegação com ícone desenhado + texto (atalhos do hub).
-static func botao_icone(icone: String, texto: String) -> Button:
-	var b := botao("")
+static func botao_icone(icone: String, texto: String,
+		alerta: bool = false) -> Button:
+	var b := botao("", false, false, alerta)
 	b.custom_minimum_size = Vector2(0, 52)
 	var linha := HBoxContainer.new()
 	linha.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	linha.alignment = BoxContainer.ALIGNMENT_CENTER
 	linha.add_theme_constant_override("separation", 7)
 	linha.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	linha.add_child(Icone.new(icone, 24, TEXTO_SUAVE))
-	var l := rotulo(texto, 16, TEXTO, true)
+	linha.add_child(Icone.new(icone, 24,
+		Color("f0d9a0") if alerta else TEXTO_SUAVE))
+	var l := rotulo(texto, 16, Color("f0d9a0") if alerta else TEXTO, true)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	linha.add_child(l)
 	b.add_child(linha)
@@ -227,9 +231,9 @@ class BarraComparacao:
 		var y := (size.y - altura) / 2.0
 		# trilho
 		draw_rect(Rect2(4, y, size.x - 8, altura), Color(0, 0, 0, 0.32))
-		# escala: GER 40..100 ocupa metade da barra
-		var frac_meu := clampf((meu - 40.0) / 60.0, 0.04, 1.0)
-		var frac_dele := clampf((dele - 40.0) / 60.0, 0.04, 1.0)
+		# escala relativa 60..100: diferença de 1 ponto já aparece
+		var frac_meu := clampf((meu - 60.0) / 40.0, 0.04, 1.0)
+		var frac_dele := clampf((dele - 60.0) / 40.0, 0.04, 1.0)
 		# cor fixa por lado (meu verde contido, dele ardósia); quem leva
 		# vantagem é a setinha ao lado, não a barra gritando vermelho
 		var cor_meu := Tema.ACENTO_CLARO
@@ -513,6 +517,67 @@ class Icone:
 					draw_rect(Rect2(c + Vector2(lado * r * 0.42 - r * 0.1,
 						-r * 0.48), Vector2(r * 0.2, r * 0.96)),
 						cor.darkened(0.18))
+			"menu":
+				for i in 3:
+					var y := c.y + (float(i) - 1.0) * r * 0.55
+					draw_line(Vector2(c.x - r * 0.85, y),
+						Vector2(c.x + r * 0.85, y), cor, 4.0)
+			"carta":
+				var rect := Rect2(c - Vector2(r, r * 0.72), Vector2(r * 2, r * 1.44))
+				draw_rect(rect, Color.WHITE)
+				draw_polyline(PackedVector2Array([
+					rect.position, Vector2(c.x, c.y + r * 0.25),
+					Vector2(rect.end.x, rect.position.y)]), cor.darkened(0.2), 3.0)
+				draw_rect(rect, cor.darkened(0.2), false, 2.5)
+			"relogio":
+				draw_circle(c, r * 0.92, Color.WHITE)
+				draw_arc(c, r * 0.92, 0, TAU, 40, cor.darkened(0.2), 3.0)
+				draw_line(c, c + Vector2(0, -r * 0.58), cor.darkened(0.25), 3.5)
+				draw_line(c, c + Vector2(r * 0.42, r * 0.2), cor.darkened(0.25), 3.5)
+				draw_circle(c, r * 0.1, cor.darkened(0.25))
+			"estrela":
+				var pontos := PackedVector2Array()
+				for i in 10:
+					var ang := -PI / 2.0 + TAU * float(i) / 10.0
+					var raio := r if i % 2 == 0 else r * 0.45
+					pontos.append(c + Vector2(cos(ang), sin(ang)) * raio)
+				draw_colored_polygon(pontos, OURO)
+			"medalha":
+				draw_colored_polygon(PackedVector2Array([
+					c + Vector2(-r * 0.55, -r), c + Vector2(-r * 0.1, -r),
+					c + Vector2(-r * 0.28, -r * 0.05)]), PERIGO.darkened(0.1))
+				draw_colored_polygon(PackedVector2Array([
+					c + Vector2(r * 0.55, -r), c + Vector2(r * 0.1, -r),
+					c + Vector2(r * 0.28, -r * 0.05)]), NAVEGACAO.lightened(0.15))
+				draw_circle(c + Vector2(0, r * 0.38), r * 0.58, OURO)
+				draw_arc(c + Vector2(0, r * 0.38), r * 0.58, 0, TAU, 36,
+					OURO.darkened(0.3), 2.5)
+				draw_circle(c + Vector2(0, r * 0.38), r * 0.3, OURO.lightened(0.18))
+			"cartao_amarelo", "cartao_vermelho":
+				var cor_cartao := OURO if tipo == "cartao_amarelo" else PERIGO
+				var rect := Rect2(c - Vector2(r * 0.55, r * 0.85),
+					Vector2(r * 1.1, r * 1.7))
+				draw_rect(rect, cor_cartao)
+				draw_rect(rect, cor_cartao.darkened(0.35), false, 2.5)
+			"globo":
+				draw_circle(c, r * 0.95, Color("2c6e9e"))
+				draw_arc(c, r * 0.95, 0, TAU, 40, cor, 2.5)
+				draw_arc(c, r * 0.95, 0, TAU, 40, Color(1, 1, 1, 0.5), 1.5)
+				draw_line(c + Vector2(-r * 0.95, 0), c + Vector2(r * 0.95, 0),
+					Color(1, 1, 1, 0.55), 2.0)
+				for lado in [-0.45, 0.45]:
+					draw_arc(c + Vector2(r * lado, 0), r * 0.8, PI * 0.5,
+						PI * 1.5 if lado < 0 else PI * 0.5, 24,
+						Color(1, 1, 1, 0.45), 1.8)
+			"grafico":
+				var base_y := c.y + r * 0.85
+				draw_line(Vector2(c.x - r, base_y), Vector2(c.x + r, base_y),
+					cor, 3.0)
+				for i in 3:
+					var altura := r * (0.55 + 0.45 * float(i))
+					var x := c.x + (float(i) - 1.0) * r * 0.62
+					draw_rect(Rect2(Vector2(x - r * 0.2, base_y - altura),
+						Vector2(r * 0.4, altura)), cor)
 			_:
 				draw_circle(c, r * 0.7, cor)
 
@@ -529,6 +594,8 @@ class Escudo:
 		cor2 = Color(str(clube.get("corSecundaria", "#ffffff")))
 		iniciais = Tema.iniciais_clube(str(clube.get("nome", "?")))
 		custom_minimum_size = Vector2(tamanho, tamanho)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		clip_contents = false
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
@@ -549,9 +616,15 @@ class Escudo:
 		draw_colored_polygon(faixa, Color(cor2, 0.9))
 		draw_polyline(forma + PackedVector2Array([forma[0]]), Color(0, 0, 0, 0.45), 2.5)
 		var fonte := ThemeDB.fallback_font
-		var tamanho_fonte := int(h * 0.34)
+		# fonte contida e baseline abaixo do topo do escudo: as letras
+		# (PA, BO) não cortam mais no topo (feedback do Davi)
+		var tamanho_fonte := int(h * 0.23)
 		var largura_texto := fonte.get_string_size(
 			iniciais, HORIZONTAL_ALIGNMENT_LEFT, -1, tamanho_fonte).x
 		var cor_texto := Color.WHITE if cor1.get_luminance() < 0.55 else Color("10233c")
-		draw_string(fonte, Vector2((w - largura_texto) / 2.0, h * 0.42),
+		var altura_texto := fonte.get_ascent(tamanho_fonte)
+		# centralizado na faixa superior (0,06h–0,34h), sem vazar
+		# p/ a faixa inferior nem cortar no topo
+		draw_string(fonte, Vector2((w - largura_texto) / 2.0,
+			h * 0.20 + altura_texto / 2.0),
 			iniciais, HORIZONTAL_ALIGNMENT_LEFT, -1, tamanho_fonte, cor_texto)

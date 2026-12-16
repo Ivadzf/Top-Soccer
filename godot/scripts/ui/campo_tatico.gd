@@ -4,8 +4,8 @@ extends Control
 # Campo tático da tela de escalação (Lote 3 + energia do Lote 4.5):
 # gramado desenhado com os 11 titulares posicionados conforme a
 # formação, como botões tocáveis (número, nome, posição escalada, GER
-# efetivo já com cansaço, barra de energia embaixo; ⚠ fora de posição,
-# 🚑/🟥 indisponível). Tocar emite titular_tocado(indice do slot).
+# efetivo já com cansaço, barra de energia embaixo; (!-n) fora de posição,
+# (lesionado)/(suspenso) indisponível). Tocar emite titular_tocado(indice do slot).
 
 signal titular_tocado(indice: int)
 
@@ -60,11 +60,11 @@ func _montar_chips() -> void:
 			int(j["_numero"]), _nome_curto(str(j["nome"])),
 			str(j["_posicaoEscalada"]), int(j["_gerEfetivo"])]
 		if Vida.esta_lesionado(j):
-			texto += "  🚑"
+			texto += "  (lesionado)"
 		elif Vida.esta_suspenso(j):
-			texto += "  🟥"
+			texto += "  (suspenso)"
 		elif penalidade > 0:
-			texto += "  ⚠-%d" % penalidade
+			texto += "  (!-%d)" % penalidade
 		var chip := Button.new()
 		chip.text = texto
 		chip.custom_minimum_size = Vector2(158, 72)

@@ -9,7 +9,7 @@ datapacks).
 No repositório `Ivadzf/Top-Soccer` este projeto mora na pasta `godot/`
 (o Kotlin fica na raiz por enquanto).
 
-## O que já tem (Lotes 1–4 + Lote 4.5 vida do elenco e visual novo)
+## O que já tem (Lotes 1–5: gestão, mercado, vida do elenco, prêmios)
 
 - Tela inicial com **3 slots** de save (continuar/nova/apagar)
 - Nova carreira: país → clube (GER médio + orçamento)
@@ -68,25 +68,57 @@ No repositório `Ivadzf/Top-Soccer` este projeto mora na pasta `godot/`
   e cartões; **pré-jogo** com escalações/DEF-MEI-ATA/energia/
   desfalques dos dois times e **pós-jogo** com gols, cartões, posse
   e chutes derivados da simulação
-- **Visual reformulado (Lote 4.5 + polimento 0.6.1 do feedback do
-  Davi no celular)**, no espírito dos managers das fotos dele com
-  arte 100% própria: azul-marinho profundo e dessaturado, fundo
-  decorativo desenhado em código (faixas diagonais + círculo de
-  campo), **hub em duas faixas esquerda→direita** (Próximo jogo |
-  Gestão | Treinamento, depois Calendário | Mercado | Notícias |
-  Elenco) cabendo na tela larga sem rolagem longa; hierarquia clara
-  ("Jogar rodada" é o único verde chamativo, amarelo = alerta, azul
-  = navegação), selos de notificação (propostas/desfalques), lesão
-  em aviso próprio, barra do topo com posição em pílula, forma
-  recente V/E/D e moral com ícone, comparação DEF/MEI/ATA em barras
-  lado a lado com seta de vantagem, contagem regressiva da janela
-  de transferências, atalhos Tabela/Resultados/Artilharia com
-  ícones desenhados, tabelas com faixas claras e cabeçalho escuro
+- **Visual reformulado (Lote 4.5 + polimento 0.6.1 + correções do
+  Lote 5, tudo do feedback do Davi no celular)**, no espírito dos
+  managers das fotos dele com arte 100% própria: azul-marinho
+  profundo e dessaturado, fundo decorativo desenhado em código,
+  **hub em grade única 4×2 de cartões maiores com arrasto
+  horizontal livre em qualquer parte da tela** (Próximo jogo |
+  Gestão | Treinamento | Elenco, depois Calendário | Mercado |
+  Notícias | Prêmios & Estatísticas), sem rolagem vertical nem
+  barra visível, cartões em tom distinto do fundo; menu no
+  cabeçalho (salvar/menu inicial com confirmação e legenda dos
+  selos: vermelho = ação urgente, amarelo = atenção); hierarquia
+  clara ("Jogar rodada" é o único verde chamativo), lesão em aviso
+  próprio, posição em pílula, forma V/E/D, "Moral: Neutra",
+  comparação DEF/MEI/ATA em escala relativa 60–100 com escudos nas
+  pontas e delta colorido, gerais DEF/MEI/ATA em caixinhas,
+  energias rotuladas (titulares × elenco), calendário com os
+  próximos 3 jogos (casa/fora + competição), mercado como "Buscar
+  jogadores"/"Propostas e histórico", **zero emoji** (ícones
+  desenhados em código no mesmo set em todo o jogo), letras dos
+  escudos contidas na faixa superior
+- **Prêmios, estatísticas e coeficientes (Lote 5)**: **nota por
+  partida 0–10** derivada da simulação (GER, resultado, gols,
+  assistências, clean sheet/gols sofridos por posição, cartões,
+  ruído determinístico por seed própria) e **craque do jogo (MVP)**
+  de cada partida (pós-jogo, evento e contador); **seleção do
+  campeonato** 4-3-3 por posição com nota média e MVP, parcial
+  durante a temporada e fechada na **cerimônia de prêmios** do fim
+  de temporada; **prêmios por liga** (MVP, artilheiro, garçom,
+  melhor goleiro, revelação ≤21) e **mundiais** (Jogador do Ano,
+  Chuteira de Ouro, Goleiro do Ano); **premiações históricas ano a
+  ano** com "mais vezes" e campeões/prêmios da sua liga, em
+  snapshots que sobrevivem a aposentadoria; **estatísticas de
+  todos os jogadores** pesquisável (nome/escopo mundo-liga-elenco/
+  posição/ordenação/temporada × carreira inteira) com cartões
+  Artilheiro/Garçom/Craque/Maior Média (mínimo de jogos p/ média e
+  craque) e tabela J/G/A/CA/CV/MVP/nota clicável p/ a ficha;
+  **coeficientes de países** recalculados a cada fim de temporada
+  (GER da liga + campeão + gols + bônus de prêmios mundiais,
+  suavizado 65/35) com ranking, variação de posição e prestígio
+  1–5 estrelas desenhadas (sem efeito mecânico em vagas por
+  enquanto); **sala de troféus + dominação** (% de países e por
+  continente) e **perfil do técnico** (temporadas, J/V/E/D, GF/GS,
+  títulos, aproveitamento) derivados dos eventos
 - Save JSON em `user://saves/` com escrita segura (`.tmp` → `.bak` →
   definitivo, fallback p/ backup) e registro de eventos desde o dia 1;
-  formato v5 (saves v1–v4 migram na leitura: escalação padrão dos
+  formato v6 (saves v1–v5 migram na leitura: escalação padrão dos
   melhores, treinos vazios, multa calculada, empréstimos vazios,
-  energia cheia, sem lesão/suspensão e tática padrão)
+  energia cheia, sem lesão/suspensão, tática padrão, notas/MVP
+  zerados, coeficientes iniciais = força do país, histórico de
+  campeões reconstruído dos eventos e temporada já encerrada
+  fecha os prêmios na migração)
 
 ## Estrutura
 
@@ -101,6 +133,7 @@ scripts/
   estado/gestao.gd        escalação/formações, A/B, treino/conversor
   estado/mercado.gd       janela, negociação/multa, empréstimos, IA, histórico
   estado/vida.gd          energia, lesões, cartões, eventos, tática (4.5)
+  estado/premios.gd       nota/MVP, seleção, prêmios, histórico, coeficientes, troféus (5)
   estado/temporada.gd     calendário, simulação, tabela, virada
   estado/save_manager.gd  slots JSON com escrita segura
   ui/tema.gd              tema visual + escudo gerado por cores
@@ -111,7 +144,9 @@ tests/teste_logica.gd     teste headless da lógica (paridade/temporada/save)
 tests/teste_lote3.gd      gestão: formações/troca/A-B/treino/migração
 tests/teste_lote4.gd      mercado: filtros/negociação/empréstimo/IA/histórico
 tests/teste_lote45.gd     vida do elenco: energia/lesão/cartão/eventos/migração
-tests/teste_hub_layout.gd layout hub/pré-jogo/pós-jogo (+screenshots)
+tests/teste_lote5.gd      prêmios: nota/MVP/seleção/histórico/coeficientes/migração v5→v6
+tests/teste_hub_layout.gd layout hub (grade/arrasto/menu)/pré-jogo/pós-jogo (+screenshots)
+tests/teste_premios_layout.gd layout cerimônia/prêmios/estatísticas/coeficientes/histórico/troféus
 tests/teste_mercado_layout.gd layout mercado/transferências (+screenshot)
 tests/teste_escalacao_layout.gd  layout da escalação (+screenshot Xvfb)
 tests/teste_partida_layout.gd    layout da partida 2D (+screenshot Xvfb)
