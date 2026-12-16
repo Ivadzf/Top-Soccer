@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- bola -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,26 a28,28 0 1,0 0.01,0 Z" />
+    <!-- pentágono central -->
+    <path
+        android:fillColor="#0B1F17"
+        android:pathData="M54,42 L64.5,49.6 L60.5,62 L47.5,62 L43.5,49.6 Z" />
+    <!-- costuras -->
+    <path
+        android:strokeColor="#0B1F17"
+        android:strokeWidth="2.4"
+        android:pathData="M54,42 L54,27 M64.5,49.6 L79,45 M60.5,62 L69,74 M47.5,62 L39,74 M43.5,49.6 L29,45" />
+</vector>
