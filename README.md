@@ -9,24 +9,35 @@ de 22 jogadores gerados proceduralmente com seed determinística
 (3.014 jogadores; posição, idade, GER, potencial, atributos e valor de
 mercado). Mesma seed = mesma base, sempre.
 
-## Estado: Lote 1 (fundação jogável)
+## Estado: Lote 2 (temporada viva)
 
 - Tela inicial com **3 slots** de carreira (Nova carreira / Continuar / Apagar)
 - Escolha de país → clube (GER médio + orçamento inicial)
-- Tela da carreira (clube, temporada/semana, orçamento, craque do time)
-- Elenco ordenável (posição, nome, idade, GER, potencial, valor) com
-  ficha do jogador e barras de atributos
-- Save em JSON no armazenamento interno, **escrita segura**
+- **Cada país é uma liga** (2–8 clubes), turno e returno com folga
+  quando ímpar; calendário gerado na criação e a cada virada
+- **Jogar rodada**: simula a semana em todas as ligas do mundo
+  (placar por força dos titulares + mando, Poisson com seed da
+  carreira; gols/assistências em jogadores reais do elenco)
+- **Tabela** da liga (P, J, V, E, D, GP, GC, SG, Pts), **resultados**
+  da última rodada + próximos jogos e **artilharia** (J/G/A)
+- **Fim de temporada**: campeão, sua posição, artilheiro e prêmio por
+  posição; virada com envelhecimento, evolução/regressão de GER,
+  aposentadoria de veteranos com reposição por jovem (elenco em 22),
+  stats zeradas e calendário novo
+- Elenco ordenável com ficha (atributos + jogos/gols/assistências)
+- Save JSON v2 com **migração do save do Lote 1** (v1 abre e ganha
+  calendário/stats sem perder clube/orçamento), escrita segura
   (`.tmp` → `.bak` → definitivo, com fallback para o backup)
-- **Registro de eventos** na carreira desde o dia 1 (base para
-  transferências globais, premiações históricas e coeficientes)
+- **Registro de eventos** alimentado por resultados, gols, campeões,
+  aposentadorias e viradas (base das estatísticas globais/premiações)
 
-Critério do lote: abrir no celular, escolher um time, ver o elenco,
-fechar e reabrir com a carreira salva.
+Critério do lote: jogar a temporada rodada a rodada até o campeão,
+virar a temporada e continuar a carreira salva (inclusive save do
+Lote 1 migrado).
 
-Próximos lotes (plano completo fora do repo): temporada viva
-(calendário/simulação/tabela), gestão e duas escalações, mercado e
-empréstimos, prêmios e estatísticas, olheiros e academia, datapacks.
+Próximos lotes (plano completo fora do repo): gestão e duas
+escalações, mercado e empréstimos, prêmios e estatísticas,
+olheiros e academia, datapacks.
 
 ## Como compilar (CI)
 
@@ -53,7 +64,7 @@ pacote `br.topsoccer.app`.
 - **Groovy DSL** nos `build.gradle` (o mais simples e estável para este
   tamanho de projeto).
 - **Ícone adaptativo vetorial** (XML), sem arquivos binários no repo.
-- Uma `Activity` só no Lote 1; telas redesenhadas por função, com
+- Uma `Activity` só; telas redesenhadas por função, com
   suporte a retrato/paisagem e alvos de toque grandes.
 
 ## Estrutura
@@ -65,8 +76,9 @@ app/src/main/java/br/topsoccer/app/
            GeradorMundo.kt — RNG determinístico (FNV-1a + mulberry32),
                              geração de elencos e balanceamento
   state/   Carreira.kt     — estado da carreira + registro de eventos
-           SaveManager.kt  — 3 slots JSON, escrita segura .tmp/.bak
-  ui/      MainActivity.kt — telas do Lote 1
+           Temporada.kt    — calendário, simulação, tabela, virada
+           SaveManager.kt  — 3 slots JSON v2 (+ migração v1), escrita segura
+  ui/      MainActivity.kt — telas (carreira, tabela, resultados, elenco)
            Componentes.kt  — tema, escudos gerados, formatação
 .github/workflows/build.yml — CI: assembleDebug + artifact (+ release em tag)
 ```

@@ -21,21 +21,24 @@ import br.topsoccer.app.data.Jogador
 import br.topsoccer.app.data.Mundo
 import br.topsoccer.app.state.Carreira
 import br.topsoccer.app.state.Carreiras
+import br.topsoccer.app.state.Partida
 import br.topsoccer.app.state.SaveManager
+import br.topsoccer.app.state.Temporada
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /*
- * Top Soccer — Lote 1 nativo.
+ * Top Soccer — Lote 2 (temporada viva).
  * Uma Activity só, telas construídas com Views programáticas do
  * framework (sem AndroidX/Compose): início com 3 slots, escolha de
- * país/clube, tela da carreira e elenco ordenável com ficha.
+ * país/clube, carreira com próxima partida e "Jogar rodada", tabela,
+ * resultados, artilharia, elenco com ficha e fim de temporada.
  */
 class MainActivity : Activity() {
 
-    private enum class Tela { INICIO, PAISES, CLUBES, CARREIRA, ELENCO }
+    private enum class Tela { INICIO, PAISES, CLUBES, CARREIRA, ELENCO, TABELA, RESULTADOS, ARTILHARIA, FIM_TEMPORADA }
 
     private lateinit var saves: SaveManager
     private var mundoBase: Mundo? = null
@@ -61,6 +64,10 @@ class MainActivity : Activity() {
             Tela.CLUBES -> paisPendenteId?.let { mostrarClubes(it) } ?: mostrarPaises()
             Tela.CARREIRA -> mostrarCarreira()
             Tela.ELENCO -> mostrarElenco()
+            Tela.TABELA -> mostrarTabela()
+            Tela.RESULTADOS -> mostrarResultados()
+            Tela.ARTILHARIA -> mostrarArtilharia()
+            Tela.FIM_TEMPORADA -> mostrarFimTemporada()
         }
     }
 
@@ -69,7 +76,8 @@ class MainActivity : Activity() {
         when (telaAtual) {
             Tela.PAISES -> mostrarInicio()
             Tela.CLUBES -> mostrarPaises()
-            Tela.ELENCO -> mostrarCarreira()
+            Tela.ELENCO, Tela.TABELA, Tela.RESULTADOS,
+            Tela.ARTILHARIA, Tela.FIM_TEMPORADA -> mostrarCarreira()
             Tela.CARREIRA -> mostrarInicio()
             Tela.INICIO -> super.onBackPressed()
         }
@@ -405,11 +413,335 @@ class MainActivity : Activity() {
             coluna.adicionar(linhaCartoes, 12)
         }
 
-        coluna.adicionar(botao("Elenco", primario = true) { mostrarElenco() }, 24)
+        // ---- Lote 2: posição, próxima partida e ações da temporada ----
+        val posicao = Temporada.posicaoNaLiga(atual, clube.id)
+        val totalLiga = atual.mundo.clubesDoPais(clube.paisId).size
+        if (posicao > 0) {
+            coluna.adicionar(
+                texto("Posição na liga: ${posicao}º de $totalLiga", 16f, Tema.TEXTO), 16
+            )
+        }
+        val cartaoProxima = cartao()
+        if (atual.temporadaEncerrada) {
+            cartaoProxima.adicionar(titulo("Temporada encerrada 🏆", 18f))
+            cartaoProxima.adicionar(
+                texto("Veja o resumo e inicie a temporada ${atual.temporada + 1}."), 4
+            )
+        } else {
+            val proxima = Temporada.proximaPartida(atual)
+            cartaoProxima.adicionar(titulo("Próxima partida", 18f))
+            if (proxima != null) {
+                val mandante = atual.mundo.clube(proxima.mandanteId)
+                val visitante = atual.mundo.clube(proxima.visitanteId)
+                val emCasa = proxima.mandanteId == clube.id
+                cartaoProxima.adicionar(
+                    texto(
+                        "${mandante?.nome ?: "?"} x ${visitante?.nome ?: "?"} · " +
+                            "Rodada ${proxima.rodada}" + if (emCasa) " · em casa" else " · fora",
+                        16f, Tema.TEXTO
+                    ), 4
+                )
+            } else {
+                cartaoProxima.adicionar(
+                    texto("Sua liga já acabou; jogue as rodadas restantes do mundo."), 4
+                )
+            }
+        }
+        coluna.adicionar(cartaoProxima, 12)
+
+        if (atual.temporadaEncerrada) {
+            coluna.adicionar(
+                botao("Resumo da temporada", primario = true) { mostrarFimTemporada() }, 20
+            )
+        } else {
+            coluna.adicionar(
+                botao(rotuloJogarRodada(atual), primario = true) { jogarRodada() }, 20
+            )
+        }
+        val linhaAcoes = linha()
+        linhaAcoes.addView(
+            botao("Tabela") { mostrarTabela() },
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+        )
+        linhaAcoes.addView(
+            botao("Resultados") { mostrarResultados() },
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dp(10) }
+        )
+        linhaAcoes.addView(
+            botao("Artilharia") { mostrarArtilharia() },
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dp(10) }
+        )
+        coluna.adicionar(linhaAcoes, 12)
+
+        coluna.adicionar(botao("Elenco") { mostrarElenco() }, 12)
         coluna.adicionar(
             botao("Salvar agora") {
                 saves.salvar(atual)
                 Toast.makeText(this, "Carreira salva ✓", Toast.LENGTH_SHORT).show()
+            }, 12
+        )
+        coluna.adicionar(botao("Menu inicial") { mostrarInicio() }, 12)
+    }
+
+
+    /* ================= Temporada (Lote 2) ================= */
+
+    private fun jogarRodada() {
+        val atual = carreira ?: run { mostrarInicio(); return }
+        Temporada.jogarSemana(atual)
+        // liga do jogador já acabou (ligas pequenas): simula o resto do
+        // mundo de uma vez, sem cliques em semanas sem jogo do clube
+        while (!atual.temporadaEncerrada && Temporada.proximaPartida(atual) == null) {
+            Temporada.jogarSemana(atual)
+        }
+        saves.salvar(atual)
+        if (atual.temporadaEncerrada) mostrarFimTemporada() else mostrarResultados()
+    }
+
+    private fun rotuloJogarRodada(atual: Carreira): String =
+        if (Temporada.proximaPartida(atual) == null) {
+            "▶ Simular até o fim da temporada"
+        } else {
+            "▶ Jogar rodada ${atual.semana}"
+        }
+
+    private fun linhaPartida(partida: Partida, destacarClubeId: String): LinearLayout {
+        val atual = carreira!!
+        val mandante = atual.mundo.clube(partida.mandanteId)
+        val visitante = atual.mundo.clube(partida.visitanteId)
+        val meuJogo = partida.mandanteId == destacarClubeId ||
+            partida.visitanteId == destacarClubeId
+        val linhaJogo = linha()
+        linhaJogo.background = fundoArredondado(
+            if (meuJogo) Tema.CARTAO_CLARO else Tema.CARTAO,
+            dp(10).toFloat(), Tema.BORDA, dp(1)
+        )
+        linhaJogo.setPadding(dp(12), dp(10), dp(12), dp(10))
+        val nomeM = texto(mandante?.nome ?: "?", 15f, Tema.TEXTO)
+        nomeM.gravity = Gravity.END
+        linhaJogo.addView(nomeM, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        val placar = if (partida.jogada) {
+            "${partida.golsMandante} x ${partida.golsVisitante}"
+        } else {
+            "x"
+        }
+        val placarView = titulo(placar, 16f)
+        placarView.gravity = Gravity.CENTER
+        linhaJogo.addView(
+            placarView,
+            LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                leftMargin = dp(10); rightMargin = dp(10)
+            }
+        )
+        linhaJogo.addView(
+            texto(visitante?.nome ?: "?", 15f, Tema.TEXTO),
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+        )
+        return linhaJogo
+    }
+
+    private fun mostrarResultados() {
+        val atual = carreira ?: run { mostrarInicio(); return }
+        val clube = meuClube() ?: run { mostrarInicio(); return }
+        telaAtual = Tela.RESULTADOS
+        val coluna = novaTela()
+        coluna.adicionar(botao("‹ Voltar") { mostrarCarreira() })
+        val resultados = Temporada.ultimosResultadosLiga(atual, clube.paisId)
+        if (resultados.isEmpty()) {
+            coluna.adicionar(titulo("Resultados", 22f), 16)
+            coluna.adicionar(texto("Nenhuma rodada jogada ainda. Jogue a primeira rodada!"), 6)
+        } else {
+            coluna.adicionar(titulo("Resultados — Rodada ${resultados.first().rodada}", 22f), 16)
+            coluna.adicionar(texto("Liga: ${atual.mundo.pais(clube.paisId)?.nome ?: ""}"), 4)
+            for (partida in resultados) {
+                coluna.adicionar(linhaPartida(partida, clube.id), 8)
+            }
+        }
+        // próximas partidas do clube (calendário)
+        val proximas = atual.partidas
+            .filter { !it.jogada && (it.mandanteId == clube.id || it.visitanteId == clube.id) }
+            .sortedBy { it.rodada }
+            .take(5)
+        if (proximas.isNotEmpty()) {
+            coluna.adicionar(titulo("Próximos jogos", 18f), 24)
+            for (partida in proximas) {
+                coluna.adicionar(texto("Rodada ${partida.rodada}"), 10)
+                coluna.adicionar(linhaPartida(partida, clube.id), 4)
+            }
+        }
+        if (!atual.temporadaEncerrada) {
+            coluna.adicionar(
+                botao(rotuloJogarRodada(atual), primario = true) { jogarRodada() }, 24
+            )
+        }
+        coluna.adicionar(botao("Tabela") { mostrarTabela() }, 12)
+    }
+
+    private fun celulaTabela(textoCelula: String, peso: Float, negrito: Boolean = false): TextView {
+        val celula = texto(textoCelula, 14f, Tema.TEXTO)
+        celula.gravity = Gravity.CENTER
+        if (negrito) celula.setTypeface(celula.typeface, Typeface.BOLD)
+        celula.layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, peso)
+        return celula
+    }
+
+    private fun mostrarTabela() {
+        val atual = carreira ?: run { mostrarInicio(); return }
+        val clube = meuClube() ?: run { mostrarInicio(); return }
+        telaAtual = Tela.TABELA
+        val coluna = novaTela()
+        coluna.adicionar(botao("‹ Voltar") { mostrarCarreira() })
+        coluna.adicionar(
+            titulo("Tabela — ${atual.mundo.pais(clube.paisId)?.nome ?: ""}", 22f), 16
+        )
+        coluna.adicionar(texto("Temporada ${atual.temporada} · Semana ${atual.semana}"), 4)
+
+        val cabecalho = linha()
+        cabecalho.setPadding(dp(8), dp(8), dp(8), dp(4))
+        cabecalho.addView(celulaTabela("#", 0.6f, true))
+        val nomeCab = texto("Clube", 14f, Tema.TEXTO)
+        nomeCab.setTypeface(nomeCab.typeface, Typeface.BOLD)
+        nomeCab.layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 3.2f)
+        cabecalho.addView(nomeCab)
+        for (rotulo in listOf("P", "J", "V", "E", "D", "GP", "GC", "SG")) {
+            cabecalho.addView(celulaTabela(rotulo, 0.8f, true))
+        }
+        coluna.adicionar(cabecalho, 12)
+
+        val tabela = Temporada.tabela(atual, clube.paisId)
+        tabela.forEachIndexed { indice, linhaTab ->
+            val clubeLinha = atual.mundo.clube(linhaTab.clubeId)
+            val meu = linhaTab.clubeId == clube.id
+            val linhaView = linha()
+            linhaView.background = fundoArredondado(
+                if (meu) Tema.CARTAO_CLARO else Tema.CARTAO,
+                dp(8).toFloat(), Tema.BORDA, dp(1)
+            )
+            linhaView.setPadding(dp(8), dp(8), dp(8), dp(8))
+            linhaView.addView(celulaTabela("${indice + 1}", 0.6f, meu))
+            val nome = texto(clubeLinha?.nome ?: linhaTab.clubeId, 14f, Tema.TEXTO)
+            if (meu) nome.setTypeface(nome.typeface, Typeface.BOLD)
+            nome.layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 3.2f)
+            linhaView.addView(nome)
+            linhaView.addView(celulaTabela(linhaTab.pontos.toString(), 0.8f, true))
+            linhaView.addView(celulaTabela(linhaTab.jogos.toString(), 0.8f))
+            linhaView.addView(celulaTabela(linhaTab.vitorias.toString(), 0.8f))
+            linhaView.addView(celulaTabela(linhaTab.empates.toString(), 0.8f))
+            linhaView.addView(celulaTabela(linhaTab.derrotas.toString(), 0.8f))
+            linhaView.addView(celulaTabela(linhaTab.golsPro.toString(), 0.8f))
+            linhaView.addView(celulaTabela(linhaTab.golsContra.toString(), 0.8f))
+            linhaView.addView(celulaTabela(linhaTab.saldo.toString(), 0.8f))
+            coluna.adicionar(linhaView, 6)
+        }
+        coluna.adicionar(botao("Artilharia") { mostrarArtilharia() }, 20)
+    }
+
+    private fun mostrarArtilharia() {
+        val atual = carreira ?: run { mostrarInicio(); return }
+        val clube = meuClube() ?: run { mostrarInicio(); return }
+        telaAtual = Tela.ARTILHARIA
+        val coluna = novaTela()
+        coluna.adicionar(botao("‹ Voltar") { mostrarCarreira() })
+        coluna.adicionar(
+            titulo("Artilharia — ${atual.mundo.pais(clube.paisId)?.nome ?: ""}", 22f), 16
+        )
+        val artilharia = Temporada.artilharia(atual, clube.paisId).take(25)
+        if (artilharia.isEmpty()) {
+            coluna.adicionar(texto("Nenhum gol ainda nesta temporada."), 8)
+            return
+        }
+        val cabecalho = linha()
+        cabecalho.setPadding(dp(8), dp(8), dp(8), dp(4))
+        cabecalho.addView(celulaTabela("#", 0.6f, true))
+        val nomeCab = texto("Jogador", 14f, Tema.TEXTO)
+        nomeCab.setTypeface(nomeCab.typeface, Typeface.BOLD)
+        nomeCab.layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 3.4f)
+        cabecalho.addView(nomeCab)
+        for (rotulo in listOf("J", "G", "A")) {
+            cabecalho.addView(celulaTabela(rotulo, 0.8f, true))
+        }
+        coluna.adicionar(cabecalho, 12)
+
+        artilharia.forEachIndexed { indice, (jogador, stats) ->
+            val meu = jogador.clubeId == clube.id
+            val linhaView = linha()
+            linhaView.background = fundoArredondado(
+                if (meu) Tema.CARTAO_CLARO else Tema.CARTAO,
+                dp(8).toFloat(), Tema.BORDA, dp(1)
+            )
+            linhaView.setPadding(dp(8), dp(8), dp(8), dp(8))
+            linhaView.addView(celulaTabela("${indice + 1}", 0.6f, meu))
+            val nome = texto(
+                "${jogador.nome} (${jogador.posicao}) · " +
+                    (atual.mundo.clube(jogador.clubeId)?.nome ?: ""),
+                14f, Tema.TEXTO
+            )
+            if (meu) nome.setTypeface(nome.typeface, Typeface.BOLD)
+            nome.layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 3.4f)
+            linhaView.addView(nome)
+            linhaView.addView(celulaTabela(stats.jogos.toString(), 0.8f))
+            linhaView.addView(celulaTabela(stats.gols.toString(), 0.8f, true))
+            linhaView.addView(celulaTabela(stats.assistencias.toString(), 0.8f))
+            coluna.adicionar(linhaView, 6)
+        }
+    }
+
+    private fun mostrarFimTemporada() {
+        val atual = carreira ?: run { mostrarInicio(); return }
+        val clube = meuClube() ?: run { mostrarInicio(); return }
+        if (!atual.temporadaEncerrada) { mostrarCarreira(); return }
+        telaAtual = Tela.FIM_TEMPORADA
+        val resumo = Temporada.resumoFim(atual)
+        val campeao = resumo.campeaoLigaId?.let { atual.mundo.clube(it) }
+        val artilheiro = Temporada.artilharia(atual, clube.paisId).firstOrNull()
+
+        val coluna = novaTela()
+        coluna.adicionar(titulo("🏆 Fim da temporada ${resumo.temporada}", 26f))
+        val cartao = cartao()
+        cartao.adicionar(
+            texto(
+                "Campeão da liga: ${campeao?.nome ?: "—"}",
+                17f, Tema.TEXTO
+            )
+        )
+        cartao.adicionar(
+            texto(
+                "Sua posição: ${resumo.posicaoJogador}º de ${resumo.totalClubesLiga} " +
+                    "(${clube.nome})",
+                16f, Tema.TEXTO
+            ), 8
+        )
+        if (artilheiro != null) {
+            cartao.adicionar(
+                texto(
+                    "Artilheiro: ${artilheiro.first.nome} " +
+                        "(${atual.mundo.clube(artilheiro.first.clubeId)?.nome ?: ""}) — " +
+                        "${artilheiro.second.gols} gols",
+                    16f, Tema.TEXTO
+                ), 8
+            )
+        }
+        cartao.adicionar(
+            texto(
+                "Prêmio por posição: ${formatarDinheiro(resumo.premio.toDouble())} " +
+                    "(creditado ao iniciar a nova temporada)",
+                16f, Tema.TEXTO
+            ), 8
+        )
+        coluna.adicionar(cartao, 16)
+
+        coluna.adicionar(botao("Tabela final") { mostrarTabela() }, 16)
+        coluna.adicionar(
+            botao("▶ Iniciar temporada ${atual.temporada + 1}", primario = true) {
+                val premio = Temporada.iniciarNovaTemporada(atual)
+                saves.salvar(atual)
+                Toast.makeText(
+                    this,
+                    "Temporada ${atual.temporada} começou! Prêmio: " +
+                        formatarDinheiro(premio.toDouble()),
+                    Toast.LENGTH_LONG
+                ).show()
+                mostrarCarreira()
             }, 12
         )
         coluna.adicionar(botao("Menu inicial") { mostrarInicio() }, 12)
@@ -491,6 +823,14 @@ class MainActivity : Activity() {
                 texto(jogador.potencial.toString(), 15f, Tema.TEXTO),
                 LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(10) }
             )
+            val statsElenco = atual.stats[jogador.id]
+            linhaJogador.addView(
+                texto(
+                    "${statsElenco?.gols ?: 0}G/${statsElenco?.assistencias ?: 0}A",
+                    13f
+                ),
+                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(10) }
+            )
             linhaJogador.addView(
                 texto(formatarDinheiro(jogador.valor), 14f),
                 LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(10) }
@@ -525,6 +865,15 @@ class MainActivity : Activity() {
                     "Valor estimado: ${formatarDinheiro(jogador.valor)}",
                 15f, Tema.TEXTO
             ), 14
+        )
+        val statsJogador = carreira?.stats?.get(jogador.id)
+        conteudo.adicionar(
+            texto(
+                "Na temporada: ${statsJogador?.jogos ?: 0} jogos · " +
+                    "${statsJogador?.gols ?: 0} gols · " +
+                    "${statsJogador?.assistencias ?: 0} assistências",
+                15f, Tema.TEXTO
+            ), 6
         )
 
         for (chave in GeradorMundo.ATRIBUTOS) {

@@ -150,6 +150,48 @@ object GeradorMundo {
         )
     }
 
+    /**
+     * Jovem gerado p/ repor aposentado na virada de temporada (Lote 2):
+     * 17–19 anos, GER abaixo da força do clube e potencial alto.
+     * Nome do pool linguístico do país do clube.
+     */
+    fun gerarJovem(
+        rng: Rng,
+        posicao: String,
+        forcaClube: Int,
+        id: String,
+        clubeId: String,
+        paisId: String
+    ): Jogador {
+        val poolNomes = BaseMundo.PAISES.firstOrNull { it.id == paisId }?.poolNomes ?: "en"
+        val pool = BaseMundo.NOMES[poolNomes] ?: BaseMundo.NOMES.getValue("en")
+        val idade = 17 + rng.proximoInt(3)
+        val ger = Math.round(clamp(forcaClube - 14 + rng.proximoDouble() * 9.0, 42.0, 82.0)).toInt()
+        val potencial = Math.round(
+            clamp(ger + 6.0 + rng.proximoDouble() * 13.0, ger.toDouble(), 96.0)
+        ).toInt()
+        val nome = pool.first[rng.proximoInt(pool.first.size)] + " " +
+            pool.second[rng.proximoInt(pool.second.size)]
+        val perfil = PERFIL_ATRIBUTOS.getValue(posicao)
+        val atributos = LinkedHashMap<String, Int>()
+        for (chave in ATRIBUTOS) {
+            val v = ger + perfil.getValue(chave) + (rng.proximoDouble() * 12.0 - 6.0)
+            atributos[chave] = Math.round(clamp(v, 28.0, 97.0)).toInt()
+        }
+        return Jogador(
+            id = id,
+            nome = nome,
+            posicao = posicao,
+            idade = idade,
+            ger = ger,
+            potencial = potencial,
+            atributos = atributos,
+            valor = valorMercado(ger, idade, potencial),
+            clubeId = clubeId,
+            paisId = paisId
+        )
+    }
+
     /** Gera a base completa (países -> clubes -> elencos) de forma determinística. */
     fun gerarMundo(seed: String = SEED_PADRAO): Mundo {
         val paises = ArrayList<Pais>()

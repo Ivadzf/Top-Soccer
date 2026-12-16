@@ -17,6 +17,11 @@ import java.time.Instant
  * então move para o arquivo definitivo. Se o definitivo corromper,
  * a leitura cai para o backup. JSON via org.json (framework Android,
  * sem biblioteca externa).
+ *
+ * Formato v2 (Lote 2): + seed da carreira, partidas/calendário, stats
+ * da temporada, flag de encerramento e campeões. Save v1 (Lote 1)
+ * migra na leitura: ganha calendário e stats vazias sem perder
+ * clube/orçamento/eventos.
  */
 class SaveManager(contexto: Context) {
 
@@ -68,6 +73,7 @@ class SaveManager(contexto: Context) {
         if (!arquivo.exists()) return null
         return try {
             val carreira = jsonParaCarreira(JSONObject(arquivo.readText(Charsets.UTF_8)))
+            // v1 migra em jsonParaCarreira; qualquer outra versão é inválida
             if (carreira.versao != Carreiras.VERSAO_SAVE) null else carreira
         } catch (e: Exception) {
             null
@@ -117,6 +123,32 @@ class SaveManager(contexto: Context) {
         obj.put("clubeId", c.clubeId)
         obj.put("orcamento", c.orcamento)
         obj.put("mundo", mundoParaJson(c.mundo))
+        obj.put("seedCarreira", c.seedCarreira)
+        obj.put("temporadaEncerrada", c.temporadaEncerrada)
+        val partidas = JSONArray()
+        for (partida in c.partidas) {
+            val po = JSONObject()
+            po.put("ligaId", partida.ligaId)
+            po.put("rodada", partida.rodada)
+            po.put("mandanteId", partida.mandanteId)
+            po.put("visitanteId", partida.visitanteId)
+            po.put("golsMandante", partida.golsMandante)
+            po.put("golsVisitante", partida.golsVisitante)
+            partidas.put(po)
+        }
+        obj.put("partidas", partidas)
+        val stats = JSONObject()
+        for ((jogadorId, st) in c.stats) {
+            val so = JSONObject()
+            so.put("jogos", st.jogos)
+            so.put("gols", st.gols)
+            so.put("assistencias", st.assistencias)
+            stats.put(jogadorId, so)
+        }
+        obj.put("stats", stats)
+        val campeoes = JSONObject()
+        for ((paisId, clubeId) in c.campeoes) campeoes.put(paisId, clubeId)
+        obj.put("campeoes", campeoes)
         val eventos = JSONArray()
         for (e in c.eventos) {
             val eo = JSONObject()
@@ -193,18 +225,85 @@ class SaveManager(contexto: Context) {
                 )
             )
         }
-        return Carreira(
-            versao = obj.getInt("versao"),
-            slot = obj.getInt("slot"),
-            criadoEm = obj.getString("criadoEm"),
+        val mundo = jsonParaMundo(obj.getJSONObject("mundo"))
+        val versaoArquivo = obj.getInt("versao")
+        val slot = obj.getInt("slot")
+        val clubeId = obj.getString("clubeId")
+        val criadoEm = obj.getString("criadoEm")
+
+        // ---- Lote 2 (v2) ou migração do Lote 1 (v1) ----
+        val seedCarreira = obj.optString("seedCarreira").ifEmpty {
+            mundo.seed + ":slot" + slot + ":" + clubeId + ":" + criadoEm
+        }
+        val partidas = mutableListOf<Partida>()
+        val partidasJson = obj.optJSONArray("partidas")
+        if (partidasJson != null) {
+            for (i in 0 until partidasJson.length()) {
+                val po = partidasJson.getJSONObject(i)
+                partidas.add(
+                    Partida(
+                        ligaId = po.getString("ligaId"),
+                        rodada = po.getInt("rodada"),
+                        mandanteId = po.getString("mandanteId"),
+                        visitanteId = po.getString("visitanteId"),
+                        golsMandante = po.optInt("golsMandante", -1),
+                        golsVisitante = po.optInt("golsVisitante", -1)
+                    )
+                )
+            }
+        }
+        if (partidas.isEmpty()) {
+            // save v1 (ou v2 sem calendário): gera o calendário da temporada
+            partidas.addAll(Temporada.gerarCalendario(mundo))
+        }
+        val stats = mutableMapOf<String, StatsJogador>()
+        val statsJson = obj.optJSONObject("stats")
+        if (statsJson != null) {
+            val chaves = statsJson.keys()
+            while (chaves.hasNext()) {
+                val jogadorId = chaves.next()
+                val so = statsJson.getJSONObject(jogadorId)
+                stats[jogadorId] = StatsJogador(
+                    jogos = so.optInt("jogos"),
+                    gols = so.optInt("gols"),
+                    assistencias = so.optInt("assistencias")
+                )
+            }
+        }
+        val campeoes = mutableMapOf<String, String>()
+        val campeoesJson = obj.optJSONObject("campeoes")
+        if (campeoesJson != null) {
+            val chaves = campeoesJson.keys()
+            while (chaves.hasNext()) {
+                val paisId = chaves.next()
+                campeoes[paisId] = campeoesJson.optString(paisId)
+            }
+        }
+
+        val carreira = Carreira(
+            versao = Carreiras.VERSAO_SAVE,
+            slot = slot,
+            criadoEm = criadoEm,
             atualizadoEm = obj.getString("atualizadoEm"),
             temporada = obj.getInt("temporada"),
             semana = obj.getInt("semana"),
-            clubeId = obj.getString("clubeId"),
+            clubeId = clubeId,
             orcamento = obj.getInt("orcamento"),
-            mundo = jsonParaMundo(obj.getJSONObject("mundo")),
-            eventos = eventos
+            mundo = mundo,
+            eventos = eventos,
+            seedCarreira = seedCarreira,
+            partidas = partidas,
+            stats = stats,
+            temporadaEncerrada = obj.optBoolean("temporadaEncerrada", false),
+            campeoes = campeoes
         )
+        if (versaoArquivo < Carreiras.VERSAO_SAVE) {
+            carreira.adicionarEvento(
+                "save_migrado",
+                mapOf("deVersao" to versaoArquivo.toString(), "paraVersao" to Carreiras.VERSAO_SAVE.toString())
+            )
+        }
+        return carreira
     }
 
     private fun jsonParaMundo(obj: JSONObject): Mundo {

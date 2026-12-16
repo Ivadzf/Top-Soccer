@@ -20,19 +20,19 @@ data class Clube(
     val corPrincipal: String,
     val corSecundaria: String,
     val forca: Int,
-    val gerMedio: Double,
-    val orcamento: Int // milhões de euros
+    var gerMedio: Double,
+    var orcamento: Int // milhões de euros
 )
 
 data class Jogador(
     val id: String,
     val nome: String,
     val posicao: String, // GL, LD, LE, ZG, VL, MO, PE, PD, AT
-    val idade: Int,
-    val ger: Int,
-    val potencial: Int,
-    val atributos: Map<String, Int>, // VEL, PASS, CHUT, DESA, FOL (FÔL)
-    val valor: Double, // milhões de euros
+    var idade: Int,
+    var ger: Int,
+    var potencial: Int,
+    var atributos: Map<String, Int>, // VEL, PASS, CHUT, DESA, FOL (FÔL)
+    var valor: Double, // milhões de euros
     val clubeId: String,
     val paisId: String
 )
@@ -41,7 +41,7 @@ data class Mundo(
     val seed: String,
     val paises: List<Pais>,
     val clubes: List<Clube>,
-    val jogadores: List<Jogador>
+    var jogadores: List<Jogador>
 ) {
     fun clube(id: String): Clube? = clubes.firstOrNull { it.id == id }
     fun pais(id: String): Pais? = paises.firstOrNull { it.id == id }
