@@ -31,7 +31,7 @@ func _elenco(carreira: Dictionary) -> Array:
 
 func _init() -> void:
 	var carreira := _nova_carreira()
-	_confere(int(carreira["versao"]) == 7, "save v7 na criação")
+	_confere(int(carreira["versao"]) == 8, "save v7 na criação")
 	_confere(str(carreira["mentalidade"]) == "equilibrada" and
 		str(carreira["pressao"]) == "media", "tática padrão")
 	_confere(_elenco(carreira).all(func(j: Dictionary) -> bool:
@@ -254,7 +254,7 @@ func _init() -> void:
 	arquivo.store_string(JSON.stringify(antiga))
 	arquivo.close()
 	var migrada := SaveManager.carregar(3)
-	_confere(not migrada.is_empty() and int(migrada["versao"]) == 7,
+	_confere(not migrada.is_empty() and int(migrada["versao"]) == 8,
 		"save v4 migra p/ v6")
 	_confere(str(migrada["mentalidade"]) == "equilibrada" and
 		str(migrada["pressao"]) == "media" and
@@ -268,7 +268,7 @@ func _init() -> void:
 		"orçamento preservado na migração")
 	_confere(SaveManager.salvar(migrada), "salvar migrada v6")
 	var relida := SaveManager.carregar(3)
-	_confere(int(relida["versao"]) == 7 and
+	_confere(int(relida["versao"]) == 8 and
 		typeof(relida["mundo"]["jogadores"][0]["energia"]) == TYPE_INT,
 		"round-trip v6 com inteiros normalizados")
 	SaveManager.apagar(3)

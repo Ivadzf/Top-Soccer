@@ -9,7 +9,7 @@ datapacks).
 No repositório `Ivadzf/Top-Soccer` este projeto mora na pasta `godot/`
 (o Kotlin fica na raiz por enquanto).
 
-## O que já tem (Lotes 1–6: gestão, mercado, vida do elenco, prêmios, olheiros/academia)
+## O que já tem (Lotes 1–7: gestão, mercado, vida do elenco, prêmios, olheiros/academia, datapacks)
 
 - Tela inicial com **3 slots** de save (continuar/nova/apagar)
 - Nova carreira: país → clube (GER médio + orçamento)
@@ -140,15 +140,28 @@ No repositório `Ivadzf/Top-Soccer` este projeto mora na pasta `godot/`
   "Fora"), cartões do hub com **tamanhos variados pela importância**
   em duas faixas com arrasto lateral livre, fundo bem escuro e
   cartões em **gradiente translúcido** desenhados em código
+- **Datapacks múltiplos (Lote 7)**: vários packs instalados ao mesmo
+  tempo em `user://datapacks/` (padrão do jogo sempre disponível +
+  exemplos **Brasil enxuto** e **Mundo clássico** + packs seus),
+  escolha do pack em cartões na criação da carreira, pack ativo,
+  ativar/editar/duplicar/exportar/excluir na tela de datapacks,
+  **editor no jogo** (criar a partir do padrão; editar país, clube
+  — nome/cores/força/orçamento — e jogador — nome/posição/idade/
+  GER/potencial; adicionar/remover país, clube e jogador) e
+  **importar** por arquivo (`Documentos/TopSoccer/datapacks` no
+  celular, sem root, ou pasta do app) ou colando o JSON. Pack
+  parcial sobrepõe a base, completo substitui; inválido é rejeitado
+  com mensagens claras e não quebra o jogo. A carreira guarda o
+  pack dela e saves de packs diferentes coexistem
 - Save JSON em `user://saves/` com escrita segura (`.tmp` → `.bak` →
   definitivo, fallback p/ backup) e registro de eventos desde o dia 1;
-  formato v7 (saves v1–v6 migram na leitura: escalação padrão dos
+  formato v8 (saves v1–v7 migram na leitura: escalação padrão dos
   melhores, treinos vazios, multa calculada, empréstimos vazios,
   energia cheia, sem lesão/suspensão, tática padrão, notas/MVP
   zerados, coeficientes iniciais = força do país, histórico de
   campeões reconstruído dos eventos, temporada já encerrada fecha
   os prêmios na migração, 1 olheiro inicial, academia nível 1 vazia
-  com fornada liberada e nível de treinamento pela força do clube)
+  com fornada liberada e nível de treinamento pela força do clube, carreira antiga = pack padrão)
 
 ## Estrutura
 
@@ -159,6 +172,7 @@ debug.keystore.b64        chave debug fixa em texto (ver abaixo)
 scripts/
   dados/base_mundo.gd     48 países/137 clubes/pools de nomes
   dados/gerador_mundo.gd  RNG determinístico + geração de elencos
+  dados/datapacks.gd      packs múltiplos: formato/validação/overlay/import-export (7)
   estado/carreira.gd      criação da carreira + eventos
   estado/gestao.gd        escalação/formações, A/B, treino/conversor
   estado/mercado.gd       janela, negociação/multa, empréstimos, IA, histórico
@@ -177,6 +191,8 @@ tests/teste_lote4.gd      mercado: filtros/negociação/empréstimo/IA/históric
 tests/teste_lote45.gd     vida do elenco: energia/lesão/cartão/eventos/migração
 tests/teste_lote5.gd      prêmios: nota/MVP/seleção/histórico/coeficientes/migração v5→v6
 tests/teste_lote6.gd      olheiros/academia/treinamento/negociação com chances/migração v6→v7
+tests/teste_lote7.gd      datapacks: parcial/completo/inválido/coexistência/round-trip/editor/migração v7→v8
+tests/teste_datapacks_layout.gd layout escolha/lista/editor de datapacks (+screenshots)
 tests/teste_base_layout.gd layout olheiros/academia/treinamento/propostas/negociar (+screenshots)
 tests/teste_hub_layout.gd layout hub (grade/arrasto/menu)/pré-jogo/pós-jogo (+screenshots)
 tests/teste_premios_layout.gd layout cerimônia/prêmios/estatísticas/coeficientes/histórico/troféus
@@ -188,6 +204,66 @@ tests/teste_partida_layout.gd    layout da partida 2D (+screenshot Xvfb)
 
 Dados são Dictionaries (JSON nativo), sem classes de modelo — o save é o
 próprio estado serializado.
+
+## Formato do datapack
+
+Um datapack é um arquivo **JSON** (UTF-8). Todos os campos de clube e
+jogador são opcionais, exceto onde indicado:
+
+```json
+{
+  "formato": "top-soccer-datapack",
+  "versaoFormato": 1,
+  "id": "meu-pack",
+  "nome": "Meu pack",
+  "autor": "Seu nome",
+  "versao": "1.0",
+  "descricao": "O que o pack muda.",
+  "modo": "parcial",
+  "paises": [
+    {
+      "id": "BRA", "nome": "Brasil", "continente": "América do Sul",
+      "forca": 76,
+      "clubes": [
+        {
+          "id": "BRA-1", "nome": "Clube Renomeado",
+          "corPrincipal": "#b03030", "corSecundaria": "#1a1a1a",
+          "forca": 82, "orcamento": 90,
+          "jogadores": [
+            {"nome": "Craque Exemplo", "posicao": "AT",
+             "idade": 24, "ger": 91, "potencial": 94}
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+- **`modo: "parcial"`** sobrepõe a base padrão: país/clube casam por
+  `id` (clube sem `id` casa pelo nome dentro do país); só os campos
+  presentes mudam. País/clube novo é adicionado. Renomear não troca
+  os jogadores gerados; mudar `forca` regenera o elenco na nova
+  força. Serve p/ renomear clubes, nivelar forças, trocar um elenco.
+- **`modo: "completo"`** substitui a base: só existem os países e
+  clubes do pack (cada liga precisa de pelo menos 2 clubes).
+- **Clube**: `nome`, `corPrincipal`/`corSecundaria` (`"#rrggbb"`),
+  `forca` 30–99 (ou `ajuste` relativo à força do país), `orcamento`
+  em milhões (omitido = automático pelo GER médio).
+- **Jogadores**: se a lista existe, ela é o elenco definido do clube
+  e o resto é completado com jogadores gerados até o formato padrão
+  (22, todas as posições) — dá p/ definir só os craques. `posicao`:
+  GL, LD, LE, ZG, VL, MO, PE, PD ou AT; `idade` 14–50; `ger` 30–99;
+  `potencial` ≥ GER e ≤ 99; `atributos` opcional
+  (`VEL/PASS/CHUT/DESA/FOL`), senão deriva do GER e da posição.
+- **Importar**: na tela de datapacks, por arquivo colocado em
+  `Documentos/TopSoccer/datapacks` no celular (gerenciador de
+  arquivos, sem root) ou na pasta do app mostrada na tela, ou
+  colando o texto JSON. **Exportar** grava o `.json` em
+  `user://datapacks/exportados/` e mostra o caminho.
+- Pack inválido (JSON quebrado, posição errada, cor fora do formato,
+  liga com 1 clube no modo completo…) é rejeitado com a lista de
+  erros e não entra no jogo.
 
 ## Decisões
 

@@ -84,6 +84,24 @@ func _confere_hub() -> void:
 		"hub: energia rotulada (titulares)")
 	_confere(tudo.contains("Energia do elenco"),
 		"hub: energia rotulada (elenco)")
+	_confere(tudo.contains("Focos ativos") and tudo.contains("0/5"),
+		"hub: focos ativos com valor 0/5")
+	_confere(tudo.contains("▲") or tudo.contains("▼") or
+		tudo.contains("— "),
+		"hub: delta da comparação com seta")
+	_confere(tudo.contains("Propostas esperando") and
+		tudo.contains("Observados / seus à venda"),
+		"hub: mercado preenchido (sem vazio no fundo)")
+	_confere(tudo.contains("Sem notícias ainda."),
+		"hub: notícias vazia em linha estreita")
+	var jogos_calendario := 0
+	for texto in rotulos:
+		if str(texto).begins_with("S") and str(texto).length() <= 3 and \
+				str(texto).substr(1).is_valid_int():
+			jogos_calendario += 1
+	_confere(jogos_calendario == 5,
+		"hub: calendário com 5 jogos seguintes (veio " +
+		str(jogos_calendario) + ")")
 	_confere(not tudo.contains("Salvar agora") and
 		not tudo.contains("Menu inicial"),
 		"hub: salvar/menu saíram do rodapé")
@@ -189,6 +207,8 @@ func _process(_delta: float) -> bool:
 			j["energia"] = 62
 		_main.carreira["semana"] = 4
 		_main.carreira["propostasRecebidas"] = [{}, {}, {}]
+		_main.carreira["noticias"] = []
+		_main.carreira["eventosSemana"] = []
 		var placares := [[2, 1], [1, 1], [0, 2]]
 		var idx := 0
 		for partida in _main.carreira["partidas"]:

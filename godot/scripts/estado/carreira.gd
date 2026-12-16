@@ -6,7 +6,7 @@ extends RefCounted
 # aposentadorias e viradas (base das estatísticas globais e premiações
 # dos lotes seguintes). Portado do Kotlin (Carreira.kt).
 
-const VERSAO_SAVE := 7
+const VERSAO_SAVE := 8
 const TEMPORADA_INICIAL := 2026
 
 
@@ -24,7 +24,9 @@ static func adicionar_evento(carreira: Dictionary, tipo: String, dados: Dictiona
 	})
 
 
-static func criar(mundo: Dictionary, clube_id: String, slot: int) -> Dictionary:
+static func criar(mundo: Dictionary, clube_id: String, slot: int,
+		pack_id: String = Datapacks.ID_PADRAO,
+		pack_nome: String = "Padrão do Top Soccer") -> Dictionary:
 	var clube := GeradorMundo.clube_do_mundo(mundo, clube_id)
 	if clube.is_empty():
 		push_error("Clube não encontrado: " + clube_id)
@@ -38,6 +40,8 @@ static func criar(mundo: Dictionary, clube_id: String, slot: int) -> Dictionary:
 		"temporada": TEMPORADA_INICIAL,
 		"semana": 1,
 		"clubeId": clube_id,
+		"packId": pack_id,
+		"packNome": pack_nome,
 		"orcamento": int(clube["orcamento"]),
 		"mundo": mundo,
 		"eventos": [],
@@ -77,6 +81,8 @@ static func criar(mundo: Dictionary, clube_id: String, slot: int) -> Dictionary:
 	adicionar_evento(carreira, "carreira_criada", {
 		"clubeId": clube_id,
 		"clubeNome": str(clube["nome"]),
+		"packId": pack_id,
+		"packNome": pack_nome,
 		"temporada": str(carreira["temporada"]),
 	})
 	return carreira

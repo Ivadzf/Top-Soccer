@@ -17,16 +17,29 @@ var _filtro_mercado: Dictionary = {
 	"apenasAVenda": false, "apenasObservados": false,
 }
 var _aba_transferencias: String = "todas"
+# datapacks (Lote 7)
+var _pack_pendente_id: String = "padrao"
+var _pack_pendente_nome: String = "Padrão do Top Soccer"
+var _mundo_pendente: Dictionary = {}
+var _editor_pack: Dictionary = {}
+var _editor_sobrescrever: bool = false
+var _editor_pais_id: String = ""
+var _editor_clube_id: String = ""
 var _temporada_transferencias: int = 0 # 0 = temporada atual
 
 var _raiz: VBoxContainer
 var _overlay: Control
 # arrasto horizontal livre do hub (qualquer parte da tela)
 var _hub_rolagem: ScrollContainer
+var _rolagem_vertical: ScrollContainer
+var _rolagem_overlay: ScrollContainer
 var _arrasto_pressionado: bool = false
 var _arrasto_movendo: bool = false
+var _arrasto_ignorar: bool = false
 var _arrasto_inicio := Vector2.ZERO
 var _arrasto_scroll_inicial: int = 0
+var _arrasto_alvo: ScrollContainer
+var _arrasto_horizontal: bool = true
 var _botoes_bloqueados: Array = []
 # filtros da tela de estatísticas (Lote 5)
 var _filtro_stats: Dictionary = {
@@ -64,13 +77,35 @@ func _draw() -> void:
 
 # ---------- Infra de telas ----------
 
+## Rolagem por arrasto próprio (toque ou mouse) em qualquer parte da
+## tela: o ScrollContainer nativo não rola quando o dedo começa sobre
+## botão/cartão (mouse_filter STOP dos filhos), então quem rola é o
+## _input daqui, com limiar e bloqueio de clique durante o arrasto.
+## Barras sempre ocultas; roda do mouse também rola.
+func _configurar_rolagem(rolagem: ScrollContainer, horizontal: bool) -> void:
+	rolagem.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER \
+		if horizontal else ScrollContainer.SCROLL_MODE_DISABLED
+	rolagem.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED \
+		if horizontal else ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	rolagem.scroll_deadzone = 10000.0 # arrasto é nosso (_input)
+	rolagem.follow_focus = false
+
+
+func _limpar_arrasto() -> void:
+	_arrasto_pressionado = false
+	_arrasto_movendo = false
+	_arrasto_ignorar = false
+	_arrasto_alvo = null
+
+
 func _nova_tela() -> VBoxContainer:
 	for filho in get_children():
 		filho.queue_free()
 	_overlay = null
 	_hub_rolagem = null
-	_arrasto_pressionado = false
-	_arrasto_movendo = false
+	_rolagem_vertical = null
+	_rolagem_overlay = null
+	_limpar_arrasto()
 	_botoes_bloqueados.clear()
 	var margem := MarginContainer.new()
 	margem.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -80,11 +115,14 @@ func _nova_tela() -> VBoxContainer:
 	margem.add_theme_constant_override("margin_bottom", 16)
 	add_child(margem)
 	var rolagem := ScrollContainer.new()
-	rolagem.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	rolagem.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_configurar_rolagem(rolagem, false)
+	rolagem.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rolagem.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	margem.add_child(rolagem)
+	_rolagem_vertical = rolagem
 	_raiz = VBoxContainer.new()
 	_raiz.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_raiz.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_raiz.add_theme_constant_override("separation", 12)
 	rolagem.add_child(_raiz)
 	# fade de entrada
@@ -100,8 +138,9 @@ func _nova_tela_hub() -> VBoxContainer:
 		filho.queue_free()
 	_overlay = null
 	_hub_rolagem = null
-	_arrasto_pressionado = false
-	_arrasto_movendo = false
+	_rolagem_vertical = null
+	_rolagem_overlay = null
+	_limpar_arrasto()
 	_botoes_bloqueados.clear()
 	var margem := MarginContainer.new()
 	margem.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -120,15 +159,41 @@ func _nova_tela_hub() -> VBoxContainer:
 	return _raiz
 
 
-## Arrasto horizontal do hub em qualquer parte da tela: toque/clique e
-## arraste p/ o lado revela os outros cartões. Arrastar não dispara
-## clique (botões são bloqueados durante o arrasto); toque curto nos
-## botões continua funcionando normalmente.
-func _input(evento: InputEvent) -> void:
-	if _hub_rolagem == null or not is_instance_valid(_hub_rolagem):
-		return
+## Arrasto de rolagem em qualquer parte da tela (hub p/ o lado,
+## demais telas p/ baixo, ficha em overlay idem): toque/clique e
+## arraste revela o resto do conteúdo. Arrastar não dispara clique
+## (botões são bloqueados durante o arrasto); toque curto nos botões
+## continua funcionando. Começar sobre slider/campo de texto/seletor
+## não rola (o controle fica com o gesto).
+func _alvo_do_arrasto(posicao: Vector2) -> ScrollContainer:
 	if _overlay != null and is_instance_valid(_overlay):
-		return
+		if _rolagem_overlay != null and is_instance_valid(_rolagem_overlay) \
+				and _rolagem_overlay.get_global_rect().has_point(posicao):
+			return _rolagem_overlay
+		return null
+	if _hub_rolagem != null and is_instance_valid(_hub_rolagem) \
+			and _hub_rolagem.get_global_rect().has_point(posicao):
+		return _hub_rolagem
+	if _rolagem_vertical != null and is_instance_valid(_rolagem_vertical) \
+			and _rolagem_vertical.get_global_rect().has_point(posicao):
+		return _rolagem_vertical
+	return null
+
+
+func _gesto_e_do_controle(no: Node, posicao: Vector2) -> bool:
+	# slider, campo de texto e seletor ficam com o próprio gesto
+	if no is Control and (no as Control).visible and \
+			(no as Control).get_global_rect().has_point(posicao):
+		if no is HSlider or no is VSlider or no is LineEdit or \
+				no is TextEdit or no is OptionButton or no is SpinBox:
+			return true
+	for filho in no.get_children():
+		if _gesto_e_do_controle(filho, posicao):
+			return true
+	return false
+
+
+func _input(evento: InputEvent) -> void:
 	var posicao := Vector2.ZERO
 	var pressionou := false
 	var soltou := false
@@ -140,40 +205,73 @@ func _input(evento: InputEvent) -> void:
 	elif evento is InputEventScreenDrag:
 		posicao = evento.position
 		moveu = true
-	elif evento is InputEventMouseButton and 			evento.button_index == MOUSE_BUTTON_LEFT:
+	elif evento is InputEventMouseButton:
 		posicao = evento.position
+		if evento.button_index == MOUSE_BUTTON_WHEEL_UP or \
+				evento.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			if evento.pressed:
+				var alvo_roda := _alvo_do_arrasto(posicao)
+				if alvo_roda != null:
+					var passo := int(90.0 * evento.factor) * \
+						(-1 if evento.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
+					if alvo_roda == _hub_rolagem:
+						alvo_roda.scroll_horizontal += passo
+					else:
+						alvo_roda.scroll_vertical += passo
+			return
+		if evento.button_index != MOUSE_BUTTON_LEFT:
+			return
 		pressionou = evento.pressed
 		soltou = not evento.pressed
-	elif evento is InputEventMouseMotion and 			(evento.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+	elif evento is InputEventMouseMotion and \
+			(evento.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
 		posicao = evento.position
 		moveu = true
 	else:
 		return
 	if pressionou:
-		_arrasto_pressionado = true
+		_arrasto_alvo = _alvo_do_arrasto(posicao)
+		_arrasto_horizontal = _arrasto_alvo != null and \
+			_arrasto_alvo == _hub_rolagem
+		_arrasto_pressionado = _arrasto_alvo != null
 		_arrasto_movendo = false
+		_arrasto_ignorar = _arrasto_alvo != null and \
+			_gesto_e_do_controle(_arrasto_alvo, posicao)
 		_arrasto_inicio = posicao
-		_arrasto_scroll_inicial = _hub_rolagem.scroll_horizontal
-	elif moveu and _arrasto_pressionado:
+		if _arrasto_alvo != null:
+			_arrasto_scroll_inicial = _arrasto_alvo.scroll_horizontal \
+				if _arrasto_horizontal else _arrasto_alvo.scroll_vertical
+	elif moveu and _arrasto_pressionado and not _arrasto_ignorar:
+		if _arrasto_alvo == null or not is_instance_valid(_arrasto_alvo):
+			_limpar_arrasto()
+			return
 		var delta := posicao - _arrasto_inicio
-		if not _arrasto_movendo and absf(delta.x) > 14.0 and 				absf(delta.x) > absf(delta.y):
+		var principal := delta.x if _arrasto_horizontal else delta.y
+		var transversal := delta.y if _arrasto_horizontal else delta.x
+		if not _arrasto_movendo and absf(principal) > 14.0 and \
+				absf(principal) > absf(transversal):
 			_arrasto_movendo = true
-			_bloquear_botoes_hub(true)
+			_bloquear_botoes_arrasto(true)
 		if _arrasto_movendo:
-			_hub_rolagem.scroll_horizontal = int(
-				_arrasto_scroll_inicial - delta.x)
+			if _arrasto_horizontal:
+				_arrasto_alvo.scroll_horizontal = int(
+					_arrasto_scroll_inicial - delta.x)
+			else:
+				_arrasto_alvo.scroll_vertical = int(
+					_arrasto_scroll_inicial - delta.y)
 	elif soltou:
-		_arrasto_pressionado = false
-		if _arrasto_movendo:
-			_arrasto_movendo = false
+		var estava_movendo := _arrasto_movendo
+		_limpar_arrasto()
+		if estava_movendo:
 			# libera no próximo quadro: o clique do soltar não dispara
-			call_deferred("_bloquear_botoes_hub", false)
+			call_deferred("_bloquear_botoes_arrasto", false)
 
 
-func _bloquear_botoes_hub(bloquear: bool) -> void:
+func _bloquear_botoes_arrasto(bloquear: bool) -> void:
 	if bloquear:
 		_botoes_bloqueados.clear()
-		_coletar_botoes_hub(_hub_rolagem, _botoes_bloqueados)
+		if _arrasto_alvo != null and is_instance_valid(_arrasto_alvo):
+			_coletar_botoes(_arrasto_alvo, _botoes_bloqueados)
 		for b in _botoes_bloqueados:
 			(b as Button).mouse_filter = Control.MOUSE_FILTER_IGNORE
 	else:
@@ -183,11 +281,11 @@ func _bloquear_botoes_hub(bloquear: bool) -> void:
 		_botoes_bloqueados.clear()
 
 
-func _coletar_botoes_hub(no: Node, lista: Array) -> void:
+func _coletar_botoes(no: Node, lista: Array) -> void:
 	if no is Button:
 		lista.append(no)
 	for filho in no.get_children():
-		_coletar_botoes_hub(filho, lista)
+		_coletar_botoes(filho, lista)
 
 
 func _linha(separacao: int = 10) -> HBoxContainer:
@@ -233,9 +331,13 @@ func _linha_info(rotulo: String, valor: String,
 	var linha := _linha(8)
 	var l := Tema.rotulo(rotulo, 16)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.custom_minimum_size = Vector2(0, 0)
 	l.clip_text = true
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	linha.add_child(l)
-	linha.add_child(Tema.rotulo(valor, 16, cor_valor, true))
+	var v := Tema.rotulo(valor, 16, cor_valor, true)
+	v.size_flags_horizontal = Control.SIZE_SHRINK_END
+	linha.add_child(v)
 	return linha
 
 
@@ -282,6 +384,8 @@ func _fechar_overlay() -> void:
 	if _overlay != null and is_instance_valid(_overlay):
 		_overlay.queue_free()
 	_overlay = null
+	_rolagem_overlay = null
+	_limpar_arrasto()
 
 
 func _aviso(mensagem: String) -> void:
@@ -333,8 +437,9 @@ func mostrar_inicio() -> void:
 			linha.add_child(novo)
 		else:
 			textos.add_child(Tema.titulo(str(info["clubeNome"]), 21))
-			textos.add_child(Tema.rotulo("Slot %d · Temporada %d · Semana %d · salvo em %s" % [
+			textos.add_child(Tema.rotulo("Slot %d · Temporada %d · Semana %d · %s · salvo em %s" % [
 				int(info["slot"]), int(info["temporada"]), int(info["semana"]),
+				str(info.get("packNome", "Padrão do Top Soccer")),
 				_formatar_data(str(info["atualizadoEm"]))]))
 			var continuar := Tema.botao("Continuar", true)
 			continuar.custom_minimum_size = Vector2(170, 56)
@@ -345,6 +450,19 @@ func mostrar_inicio() -> void:
 			apagar.pressed.connect(_confirmar_apagar.bind(int(info["slot"]),
 				str(info["clubeNome"])))
 			linha.add_child(apagar)
+
+
+	var packs := Tema.botao("Datapacks — packs instalados, editor e importar")
+	packs.custom_minimum_size = Vector2(0, 58)
+	packs.pressed.connect(mostrar_datapacks)
+	coluna.add_child(packs)
+	coluna.add_child(Tema.rotulo(
+		"Pack ativo p/ nova carreira: " + _nome_pack_ativo(), 15))
+
+
+func _nome_pack_ativo() -> String:
+	var pack := Datapacks.carregar(Datapacks.pack_ativo())
+	return str(pack.get("nome", "Padrão do Top Soccer"))
 
 
 func _confirmar_apagar(slot: int, clube_nome: String) -> void:
@@ -367,17 +485,18 @@ func _abrir_slot(slot: int) -> void:
 
 func _iniciar_nova_carreira(slot: int) -> void:
 	_slot_pendente = slot
-	mostrar_paises()
+	mostrar_escolha_pack()
 
 
 # ---------- Escolha de país e clube ----------
 
 func mostrar_paises() -> void:
 	var coluna := _nova_tela()
-	coluna.add_child(_botao_voltar(mostrar_inicio))
+	coluna.add_child(_botao_voltar(mostrar_escolha_pack))
 	coluna.add_child(Tema.titulo("Escolha o país", 30))
-	coluna.add_child(Tema.rotulo("A liga do país escolhido é onde sua carreira começa."))
-	var mundo := GeradorMundo.gerar_mundo()
+	coluna.add_child(Tema.rotulo("Datapack: " + _pack_pendente_nome
+		+ " · A liga do país escolhido é onde sua carreira começa."))
+	var mundo := _mundo_pendente
 	var continente_atual := ""
 	for pais in mundo["paises"]:
 		if str(pais["continente"]) != continente_atual:
@@ -393,7 +512,7 @@ func mostrar_paises() -> void:
 func mostrar_clubes(pais_id: String) -> void:
 	var coluna := _nova_tela()
 	coluna.add_child(_botao_voltar(mostrar_paises))
-	var mundo := GeradorMundo.gerar_mundo()
+	var mundo := _mundo_pendente
 	var pais := GeradorMundo.pais_do_mundo(mundo, pais_id)
 	coluna.add_child(Tema.titulo("Escolha o clube — " + str(pais.get("nome", "")), 30))
 	for clube in GeradorMundo.clubes_do_pais(mundo, pais_id):
@@ -421,8 +540,8 @@ func _confirmar_clube(clube: Dictionary) -> void:
 			Tema.formatar_ger_medio(float(clube["gerMedio"])),
 			Tema.formatar_dinheiro(float(clube["orcamento"])), _slot_pendente],
 		func() -> void:
-			var mundo := GeradorMundo.gerar_mundo()
-			carreira = Carreiras.criar(mundo, str(clube["id"]), _slot_pendente)
+			carreira = Carreiras.criar(_mundo_pendente, str(clube["id"]),
+				_slot_pendente, _pack_pendente_id, _pack_pendente_nome)
 			SaveManager.salvar(carreira)
 			mostrar_carreira())
 
@@ -480,10 +599,11 @@ func _contagem_janela() -> Dictionary:
 		"urgente": false, "aberta": false}
 
 
-## Linha de comparação por setor: escudo | DEF 81,0 [barra] 80,3 | escudo
-## + delta colorido (+1,2 verde / −3,7 vermelho). Escala relativa 60–100.
+## Linha de comparação por setor: escudo | DEF 81,0 [barra] 80,3 |
+## delta com seta (▲ +1,2 verde / ▼ −3,7 vermelho; o número é seu,
+## sem escudo do adversário nessa coluna). Escala relativa 60–100.
 func _linha_comparacao(rotulo: String, meu: float, dele: float,
-		meu_clube: Dictionary = {}, clube_adv: Dictionary = {}) -> HBoxContainer:
+		meu_clube: Dictionary = {}, _clube_adv: Dictionary = {}) -> HBoxContainer:
 	var linha := _linha(7)
 	if not meu_clube.is_empty():
 		linha.add_child(Tema.Escudo.new(meu_clube, 24))
@@ -499,17 +619,17 @@ func _linha_comparacao(rotulo: String, meu: float, dele: float,
 		Tema.TEXTO_SUAVE, true)
 	v_dele.custom_minimum_size = Vector2(44, 0)
 	linha.add_child(v_dele)
-	if not clube_adv.is_empty():
-		linha.add_child(Tema.Escudo.new(clube_adv, 24))
 	var delta := meu - dele
-	var texto_delta := ("+" if delta > 0.05 else "") + \
-		Tema.formatar_ger_medio(delta)
 	# tolerância: diferença menor que 1 ponto é empate (cinza);
 	# só diferença relevante pinta de verde/vermelho
+	var seta := "▲ " if delta > 0.05 else "▼ " if delta < -0.05 else "— "
+	var texto_delta := seta + ("+" if delta > 0.05 else "") + \
+		Tema.formatar_ger_medio(delta)
 	var cor_delta := Tema.ACENTO_CLARO if delta >= 1.0 else \
 		Tema.PERIGO.lightened(0.2) if delta <= -1.0 else Tema.TEXTO_SUAVE
 	var rotulo_delta := Tema.rotulo(texto_delta, 15, cor_delta, true)
-	rotulo_delta.custom_minimum_size = Vector2(48, 0)
+	rotulo_delta.custom_minimum_size = Vector2(66, 0)
+	rotulo_delta.size_flags_horizontal = Control.SIZE_SHRINK_END
 	linha.add_child(rotulo_delta)
 	return linha
 
@@ -576,20 +696,14 @@ func _abrir_menu_hub() -> void:
 	coluna.add_child(fechar)
 
 
-func _espacador() -> Control:
-	var espaco := Control.new()
-	espaco.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	espaco.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return espaco
-
-
 ## Linha de estrelas desenhadas (nível/rede): cheias em ouro,
 ## vazias em cinza-azulado.
 func _linha_estrelas(cheias: int, total: int = 5) -> HBoxContainer:
 	var linha := _linha(2)
 	linha.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	linha.size_flags_horizontal = Control.SIZE_SHRINK_END
 	for i in total:
-		linha.add_child(Tema.Icone.new("estrela", 20,
+		linha.add_child(Tema.Icone.new("estrela", 18,
 			Tema.OURO if i < cheias else Color("44586e")))
 	return linha
 
@@ -683,9 +797,7 @@ func mostrar_carreira() -> void:
 
 	# ---- grade única 4 colunas × 2 linhas, arrasto horizontal livre
 	var rolagem := ScrollContainer.new()
-	rolagem.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	rolagem.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	rolagem.scroll_deadzone = 10000.0 # arrasto é nosso (_input), em qualquer lugar
+	_configurar_rolagem(rolagem, true)
 	rolagem.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	coluna.add_child(rolagem)
 	_hub_rolagem = rolagem
@@ -872,11 +984,16 @@ func mostrar_carreira() -> void:
 	var linha_nivel_treino := _linha(8)
 	var rotulo_nivel := Tema.rotulo("Nível do treinamento", 16)
 	rotulo_nivel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rotulo_nivel.custom_minimum_size = Vector2(0, 0)
+	rotulo_nivel.clip_text = true
+	rotulo_nivel.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	linha_nivel_treino.add_child(rotulo_nivel)
 	linha_nivel_treino.add_child(_linha_estrelas(
 		Estrutura.estrelas_de_nivel(Estrutura.nivel_treinamento(carreira))))
-	linha_nivel_treino.add_child(Tema.rotulo("%d/20" %
-		Estrutura.nivel_treinamento(carreira), 16, Tema.TEXTO, true))
+	var valor_nivel_treino := Tema.rotulo("%d/20" %
+		Estrutura.nivel_treinamento(carreira), 16, Tema.TEXTO, true)
+	valor_nivel_treino.size_flags_horizontal = Control.SIZE_SHRINK_END
+	linha_nivel_treino.add_child(valor_nivel_treino)
 	cartao_treino.add_child(linha_nivel_treino)
 	cartao_treino.add_child(_linha_info("Focos ativos",
 		"%d/%d" % [treinos.size(), Gestao.MAX_TREINOS_SIMULTANEOS]))
@@ -968,8 +1085,9 @@ func mostrar_carreira() -> void:
 		cartao_calendario.add_child(Tema.rotulo(
 			"Sem jogos depois do próximo nesta temporada.", 15, Tema.TEXTO))
 	# começa no jogo seguinte ao próximo (o próximo já está no
-	# cartão PRÓXIMO JOGO); casa é o padrão, selo só p/ "Fora"
-	for i in range(1, mini(4, proximos.size())):
+	# cartão PRÓXIMO JOGO); casa é o padrão, selo só p/ "Fora".
+	# Cinco jogos p/ o cartão não ficar com vazio no fundo.
+	for i in range(1, mini(6, proximos.size())):
 		var p: Dictionary = proximos[i]
 		var em_casa_p: bool = p["mandanteId"] == clube["id"]
 		var adv := GeradorMundo.clube_do_mundo(carreira["mundo"],
@@ -979,10 +1097,13 @@ func mostrar_carreira() -> void:
 			Tema.TEXTO_SUAVE, true)
 		rotulo_semana.custom_minimum_size = Vector2(38, 0)
 		linha_jogo.add_child(rotulo_semana)
-		linha_jogo.add_child(Tema.Escudo.new(adv, 26))
-		var nome_adv := Tema.rotulo(str(adv.get("nome", "?")), 16,
+		linha_jogo.add_child(Tema.Escudo.new(adv, 24))
+		var nome_adv := Tema.rotulo(str(adv.get("nome", "?")), 15,
 			Tema.TEXTO, true)
 		nome_adv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nome_adv.custom_minimum_size = Vector2(0, 0)
+		nome_adv.clip_text = true
+		nome_adv.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		linha_jogo.add_child(nome_adv)
 		if not em_casa_p:
 			linha_jogo.add_child(Tema.pilula("Fora",
@@ -993,6 +1114,7 @@ func mostrar_carreira() -> void:
 			["resultados", "Resultados", mostrar_resultados],
 			["artilharia", "Artilharia", mostrar_artilharia]]:
 		var b := Tema.botao_icone(str(item[0]), str(item[1]))
+		b.custom_minimum_size = Vector2(0, 46)
 		b.pressed.connect(item[2])
 		atalhos.add_child(_expandir(b))
 	cartao_calendario.add_child(atalhos)
@@ -1011,28 +1133,45 @@ func mostrar_carreira() -> void:
 		Tema.NAVEGACAO.darkened(0.1),
 		Color("2a2008") if bool(contagem["urgente"]) else Color.WHITE, 15))
 	cartao_mercado.add_child(linha_janela)
+	var observados: Array = carreira.get("observados", [])
+	var a_venda := 0
+	for j in elenco:
+		if bool(j.get("aVenda", false)):
+			a_venda += 1
+	cartao_mercado.add_child(_linha_info("Propostas esperando",
+		str(propostas.size())))
+	cartao_mercado.add_child(_linha_info("Observados / seus à venda",
+		"%d / %d" % [observados.size(), a_venda]))
 	if not propostas.is_empty():
 		var botao_propostas := Tema.botao_icone("carta",
 			"%d proposta(s) — responder" % propostas.size(), true)
-		botao_propostas.custom_minimum_size = Vector2(0, 52)
+		botao_propostas.custom_minimum_size = Vector2(0, 46)
 		botao_propostas.pressed.connect(mostrar_propostas)
 		cartao_mercado.add_child(botao_propostas)
 	var botoes_mercado := _linha(8)
 	var mercado_botao := Tema.botao("Buscar jogadores")
-	mercado_botao.custom_minimum_size = Vector2(0, 50)
+	mercado_botao.custom_minimum_size = Vector2(0, 44)
 	mercado_botao.add_theme_font_size_override("font_size", 16)
 	mercado_botao.pressed.connect(mostrar_mercado)
 	botoes_mercado.add_child(_expandir(mercado_botao))
 	var transferencias_botao := Tema.botao("Propostas e histórico")
-	transferencias_botao.custom_minimum_size = Vector2(0, 50)
+	transferencias_botao.custom_minimum_size = Vector2(0, 44)
 	transferencias_botao.add_theme_font_size_override("font_size", 16)
 	transferencias_botao.pressed.connect(mostrar_transferencias)
 	botoes_mercado.add_child(_expandir(transferencias_botao))
 	cartao_mercado.add_child(botoes_mercado)
 
-	var cartao_noticias := _cartao_hub("noticias", "NOTÍCIAS & EVENTOS")
-	adicionar_cartao.call(cartao_noticias, 2, 400.0, 235.0)
 	var eventos: Array = carreira.get("eventosSemana", [])
+	var noticias_vazias: bool = noticias.is_empty() and eventos.is_empty()
+	var cartao_noticias := _cartao_hub("noticias", "NOTÍCIAS & EVENTOS")
+	# vazia vira cartão estreito e baixo (não desperdiça a faixa);
+	# com notícia, tamanho normal
+	adicionar_cartao.call(cartao_noticias, 2,
+		330.0 if noticias_vazias else 400.0,
+		120.0 if noticias_vazias else 235.0)
+	if noticias_vazias:
+		_painel_do_cartao(cartao_noticias).size_flags_vertical = \
+			Control.SIZE_SHRINK_BEGIN
 	if not eventos.is_empty():
 		var titulo_evento := Tema.rotulo(str(eventos[0].get("titulo", "Evento")),
 			16, Tema.ACENTO_CLARO, true)
@@ -1042,12 +1181,11 @@ func mostrar_carreira() -> void:
 			14, Tema.TEXTO)
 		efeito_evento.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		cartao_noticias.add_child(efeito_evento)
-	if noticias.is_empty() and eventos.is_empty():
+	if noticias_vazias:
 		cartao_noticias.add_child(Tema.rotulo(
-			"Sem notícias ainda. Jogue uma rodada e a vida acontece.",
-			15, Tema.TEXTO))
+			"Sem notícias ainda.", 15, Tema.TEXTO))
 	else:
-		for i in mini(2, noticias.size()):
+		for i in mini(3, noticias.size()):
 			var manchete := Tema.rotulo(str(noticias[i]["titulo"]),
 				15, Tema.TEXTO, true)
 			manchete.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1055,7 +1193,6 @@ func mostrar_carreira() -> void:
 	var noticias_botao := Tema.botao("Ver notícias")
 	noticias_botao.custom_minimum_size = Vector2(0, 50)
 	noticias_botao.pressed.connect(mostrar_noticias)
-	cartao_noticias.add_child(_espacador())
 	cartao_noticias.add_child(noticias_botao)
 
 	var cartao_premios := _cartao_hub("trofeu", "PRÊMIOS & ESTATÍSTICAS")
@@ -1120,6 +1257,9 @@ func mostrar_carreira() -> void:
 	var linha_rede := _linha(8)
 	var rotulo_rede := Tema.rotulo("Rede de observação", 16)
 	rotulo_rede.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rotulo_rede.custom_minimum_size = Vector2(0, 0)
+	rotulo_rede.clip_text = true
+	rotulo_rede.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	linha_rede.add_child(rotulo_rede)
 	linha_rede.add_child(_linha_estrelas(int(rede["estrelas"])))
 	cartao_olheiros.add_child(linha_rede)
@@ -1127,6 +1267,11 @@ func mostrar_carreira() -> void:
 		"%d/%d" % [olheiros.size(), Estrutura.MAX_OLHEIROS]))
 	cartao_olheiros.add_child(_linha_info("Missões ativas",
 		str(missoes_ativas)))
+	var salarios_olheiros := 0
+	for olheiro in olheiros:
+		salarios_olheiros += int(olheiro.get("salario", 0))
+	cartao_olheiros.add_child(_linha_info("Salários por temporada",
+		Tema.formatar_dinheiro(float(salarios_olheiros))))
 	if ultimo_destaque != "":
 		var rotulo_destaque := Tema.rotulo(
 			"Último relatório: " + ultimo_destaque, 15, Tema.TEXTO)
@@ -1141,7 +1286,6 @@ func mostrar_carreira() -> void:
 	var olheiros_botao := Tema.botao("Olheiros e missões")
 	olheiros_botao.custom_minimum_size = Vector2(0, 52)
 	olheiros_botao.pressed.connect(mostrar_olheiros)
-	cartao_olheiros.add_child(_espacador())
 	cartao_olheiros.add_child(olheiros_botao)
 
 	var promessas_base := Estrutura.promessas(carreira)
@@ -1154,15 +1298,26 @@ func mostrar_carreira() -> void:
 	var linha_nivel_base := _linha(8)
 	var rotulo_nivel_base := Tema.rotulo("Nível da base", 16)
 	rotulo_nivel_base.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rotulo_nivel_base.custom_minimum_size = Vector2(0, 0)
+	rotulo_nivel_base.clip_text = true
+	rotulo_nivel_base.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	linha_nivel_base.add_child(rotulo_nivel_base)
 	linha_nivel_base.add_child(_linha_estrelas(
 		Estrutura.estrelas_de_nivel(Estrutura.nivel_academia(carreira))))
-	linha_nivel_base.add_child(Tema.rotulo("%d/20" %
-		Estrutura.nivel_academia(carreira), 16, Tema.TEXTO, true))
+	var valor_nivel_base := Tema.rotulo("%d/20" %
+		Estrutura.nivel_academia(carreira), 16, Tema.TEXTO, true)
+	valor_nivel_base.size_flags_horizontal = Control.SIZE_SHRINK_END
+	linha_nivel_base.add_child(valor_nivel_base)
 	cartao_academia.add_child(linha_nivel_base)
 	cartao_academia.add_child(_linha_info("Promessas na base",
 		"%d/%d vagas" % [promessas_base.size(),
 			Estrutura.vagas_academia(carreira)]))
+	if Estrutura.nivel_academia(carreira) < 20:
+		cartao_academia.add_child(_linha_info("Melhorar p/ nível %d" %
+			(Estrutura.nivel_academia(carreira) + 1),
+			Tema.formatar_dinheiro(float(
+				Estrutura.custo_melhorar_academia(
+					Estrutura.nivel_academia(carreira))))))
 	if promessas_base.is_empty():
 		var rotulo_base_vazia := Tema.rotulo(
 			"Base vazia: capte a fornada da temporada.", 15, Tema.TEXTO)
@@ -1185,7 +1340,6 @@ func mostrar_carreira() -> void:
 	var academia_botao := Tema.botao("Academia juvenil")
 	academia_botao.custom_minimum_size = Vector2(0, 52)
 	academia_botao.pressed.connect(mostrar_academia)
-	cartao_academia.add_child(_espacador())
 	cartao_academia.add_child(academia_botao)
 
 	# ordem da faixa 2: Calendário | Mercado | Notícias | Elenco | Prêmios
@@ -1349,6 +1503,10 @@ func mostrar_pre_jogo() -> void:
 		filho.queue_free()
 	_overlay = null
 	_hub_rolagem = null
+	_rolagem_vertical = null
+	_rolagem_overlay = null
+	_limpar_arrasto()
+	_botoes_bloqueados.clear()
 	var margem := MarginContainer.new()
 	margem.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margem.add_theme_constant_override("margin_left", 20)
@@ -1389,11 +1547,11 @@ func mostrar_pre_jogo() -> void:
 		"partida 2D; Pular simula direto e mostra o pós-jogo.", 15))
 
 	var rolagem := ScrollContainer.new()
-	rolagem.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	rolagem.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_configurar_rolagem(rolagem, false)
 	rolagem.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rolagem.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	coluna.add_child(rolagem)
+	_rolagem_vertical = rolagem
 	var conteudo := VBoxContainer.new()
 	conteudo.add_theme_constant_override("separation", 10)
 	conteudo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2129,9 +2287,10 @@ func _mostrar_ficha(jogador: Dictionary, clube: Dictionary) -> void:
 	centro.add_child(painel)
 	# ficha rolável: a seção de treino (Lote 3) deixou o painel alto
 	var rolagem := ScrollContainer.new()
-	rolagem.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_configurar_rolagem(rolagem, false)
 	rolagem.custom_minimum_size = Vector2(600, 540)
 	painel.add_child(rolagem)
+	_rolagem_overlay = rolagem
 	var coluna := VBoxContainer.new()
 	coluna.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	coluna.add_theme_constant_override("separation", 10)
@@ -2331,14 +2490,12 @@ func mostrar_escalacao() -> void:
 	painel_reservas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	painel_reservas.size_flags_stretch_ratio = 1.0
 	area.add_child(painel_reservas)
-	var rolagem_reservas := ScrollContainer.new()
-	rolagem_reservas.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	rolagem_reservas.custom_minimum_size = Vector2(0, 420)
-	painel_reservas.add_child(rolagem_reservas)
+	# sem rolagem interna (a barra aparecia e o gesto ficava preso
+	# nela): reservas rolam junto com a tela, até as escalações A/B
 	var coluna_reservas := VBoxContainer.new()
 	coluna_reservas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	coluna_reservas.add_theme_constant_override("separation", 6)
-	rolagem_reservas.add_child(coluna_reservas)
+	painel_reservas.add_child(coluna_reservas)
 	coluna_reservas.add_child(Tema.titulo("Reservas", 19))
 	for reserva in Gestao.reservas(carreira):
 		var texto_reserva := "%s  %s · %d · energia %d%%" % [
@@ -4272,3 +4429,598 @@ func mostrar_treinamento() -> void:
 	elenco_botao.custom_minimum_size = Vector2(0, 54)
 	elenco_botao.pressed.connect(mostrar_elenco)
 	coluna.add_child(elenco_botao)
+
+
+# ---------- Datapacks (Lote 7) ----------
+
+func _cartao_pack(m: Dictionary, botoes: Array) -> PanelContainer:
+	var painel := Tema.cartao()
+	var coluna := VBoxContainer.new()
+	coluna.add_theme_constant_override("separation", 6)
+	painel.add_child(coluna)
+	var cabecalho := _linha(10)
+	var nome := Tema.titulo(str(m["nome"]), 21)
+	nome.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cabecalho.add_child(nome)
+	var origem_rotulo: String = {"jogo": "do jogo", "exemplo": "exemplo",
+		"usuario": "seu pack"}.get(str(m["origem"]), str(m["origem"]))
+	cabecalho.add_child(Tema.pilula(origem_rotulo))
+	if Datapacks.pack_ativo() == str(m["id"]) and not bool(m["invalido"]):
+		cabecalho.add_child(Tema.pilula("ativo", Tema.ACENTO))
+	coluna.add_child(cabecalho)
+	if bool(m["invalido"]):
+		coluna.add_child(Tema.rotulo("Inválido: " + str(m["erro"]),
+			16, Tema.PERIGO))
+	else:
+		var detalhe := "%s · v%s · %s" % [
+			str(m["autor"]) if str(m["autor"]) != "" else "autor desconhecido",
+			str(m["versao"]),
+			"completo" if str(m["modo"]) == "completo" else
+			("padrão" if str(m["modo"]) == "padrao" else "parcial")]
+		if int(m["paises"]) > 0:
+			detalhe += " · %d país(es), %d clube(s)" % [
+				int(m["paises"]), int(m["clubes"])]
+			if int(m["jogadores"]) > 0:
+				detalhe += ", %d jogador(es) definidos" % int(m["jogadores"])
+		coluna.add_child(Tema.rotulo(detalhe, 15))
+		if str(m["descricao"]) != "":
+			var desc := Tema.rotulo(str(m["descricao"]), 15)
+			desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			coluna.add_child(desc)
+	if not botoes.is_empty():
+		var linha := _linha(10)
+		for b in botoes:
+			linha.add_child(_expandir(b))
+		coluna.add_child(linha)
+	return painel
+
+
+func mostrar_escolha_pack() -> void:
+	var coluna := _nova_tela()
+	coluna.add_child(_botao_voltar(mostrar_inicio))
+	coluna.add_child(Tema.titulo("Escolha um pacote de dados", 30))
+	coluna.add_child(Tema.rotulo(
+		"O datapack muda países, clubes e jogadores da carreira nova. "
+		+ "Carreiras de packs diferentes coexistem nos slots."))
+	for m in Datapacks.listar():
+		if bool(m["invalido"]):
+			continue
+		var escolher := Tema.botao(
+			"Usar este pack", Datapacks.pack_ativo() == str(m["id"]))
+		escolher.custom_minimum_size = Vector2(0, 54)
+		escolher.pressed.connect(_escolher_pack.bind(str(m["id"])))
+		coluna.add_child(_cartao_pack(m, [escolher]))
+	var gerenciar := Tema.botao("Gerenciar datapacks (editor, importar, exportar)")
+	gerenciar.custom_minimum_size = Vector2(0, 54)
+	gerenciar.pressed.connect(mostrar_datapacks)
+	coluna.add_child(gerenciar)
+
+
+func _escolher_pack(pack_id: String) -> void:
+	var pack := Datapacks.carregar(pack_id)
+	if pack.is_empty():
+		_aviso("Datapack inválido ou não encontrado.")
+		return
+	Datapacks.definir_ativo(pack_id)
+	_pack_pendente_id = pack_id
+	_pack_pendente_nome = str(pack.get("nome", pack_id))
+	_mundo_pendente = Datapacks.gerar_mundo(pack)
+	mostrar_paises()
+
+
+func mostrar_datapacks() -> void:
+	var coluna := _nova_tela()
+	coluna.add_child(_botao_voltar(mostrar_inicio))
+	coluna.add_child(Tema.titulo("Datapacks", 30))
+	coluna.add_child(Tema.rotulo(
+		"Vários packs instalados ao mesmo tempo, sem desinstalar nada. "
+		+ "O ativo é o usado na próxima carreira nova."))
+	var acoes := _linha(10)
+	var novo := Tema.botao("Novo pack no editor", true)
+	novo.pressed.connect(_editor_novo)
+	acoes.add_child(_expandir(novo))
+	var importar := Tema.botao("Importar pack")
+	importar.pressed.connect(_overlay_importar)
+	acoes.add_child(_expandir(importar))
+	coluna.add_child(acoes)
+	for m in Datapacks.listar():
+		var botoes: Array = []
+		var pack_id := str(m["id"])
+		if not bool(m["invalido"]):
+			var ativar := Tema.botao("Ativar p/ nova carreira",
+				Datapacks.pack_ativo() == pack_id)
+			ativar.pressed.connect(func() -> void:
+				Datapacks.definir_ativo(pack_id)
+				mostrar_datapacks()
+				_aviso("Pack ativo: " + str(m["nome"])))
+			botoes.append(ativar)
+			var editar := Tema.botao("Editar")
+			editar.pressed.connect(_editor_abrir.bind(pack_id))
+			botoes.append(editar)
+			var duplicar := Tema.botao("Duplicar")
+			duplicar.pressed.connect(func() -> void:
+				var r := Datapacks.duplicar(pack_id)
+				mostrar_datapacks()
+				_aviso("Duplicado." if bool(r["ok"]) else str(r["erro"])))
+			botoes.append(duplicar)
+			var exportar := Tema.botao("Exportar")
+			exportar.pressed.connect(_exportar_pack.bind(pack_id))
+			botoes.append(exportar)
+		if str(m["origem"]) == "usuario":
+			var excluir := Tema.botao("Excluir", false, true)
+			excluir.pressed.connect(func() -> void:
+				_confirmar("Excluir datapack?",
+					"Apaga \"" + str(m["nome"]) + "\" do aparelho. "
+					+ "Carreiras já criadas com ele continuam existindo.",
+					func() -> void:
+						Datapacks.excluir(pack_id)
+						mostrar_datapacks()))
+			botoes.append(excluir)
+		coluna.add_child(_cartao_pack(m, botoes))
+
+
+func _exportar_pack(pack_id: String) -> void:
+	var r := Datapacks.exportar(pack_id)
+	if not bool(r["ok"]):
+		_aviso(str(r["erro"]))
+		return
+	_confirmar("Pack exportado",
+		"Arquivo salvo em:\n" + str(r["caminhoAbsoluto"])
+		+ "\n\nCopie esse .json p/ compartilhar. Quem receber importa "
+		+ "pela tela de datapacks (arquivo ou colando o texto).",
+		func() -> void: pass)
+
+
+func _overlay_importar() -> void:
+	_fechar_overlay()
+	var fundo := ColorRect.new()
+	fundo.color = Color(0, 0, 0, 0.62)
+	fundo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(fundo)
+	_overlay = fundo
+	var centro := CenterContainer.new()
+	centro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fundo.add_child(centro)
+	var painel := Tema.cartao()
+	painel.custom_minimum_size = Vector2(860, 0)
+	centro.add_child(painel)
+	var coluna := VBoxContainer.new()
+	coluna.add_theme_constant_override("separation", 10)
+	painel.add_child(coluna)
+	coluna.add_child(Tema.titulo("Importar datapack", 24))
+	var pastas := Datapacks.pastas_importacao()
+	var instrucao := Tema.rotulo(
+		"Sem root: coloque o arquivo .json do pack na pasta "
+		+ "Documentos/TopSoccer/datapacks do celular (pelo gerenciador "
+		+ "de arquivos) e toque em \"Buscar arquivos\". Ou cole o texto "
+		+ "JSON do pack abaixo.\nPasta do app: "
+		+ ProjectSettings.globalize_path(str(pastas[0])), 15)
+	instrucao.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	coluna.add_child(instrucao)
+	var texto := TextEdit.new()
+	texto.custom_minimum_size = Vector2(0, 180)
+	texto.placeholder_text = "Cole aqui o JSON do datapack…"
+	coluna.add_child(texto)
+	var botoes := _linha(10)
+	var buscar := Tema.botao("Buscar arquivos", true)
+	buscar.pressed.connect(func() -> void:
+		var resultados := Datapacks.importar_arquivos()
+		_fechar_overlay()
+		mostrar_datapacks()
+		if resultados.is_empty():
+			_aviso("Nenhum .json encontrado nas pastas de importação.")
+		else:
+			var ok := 0
+			for r in resultados:
+				if bool(r["ok"]):
+					ok += 1
+			_aviso("%d de %d pack(s) importado(s)." % [ok, resultados.size()]))
+	botoes.add_child(_expandir(buscar))
+	var colar := Tema.botao("Importar texto colado")
+	colar.pressed.connect(func() -> void:
+		var r := Datapacks.importar_texto(texto.text)
+		if bool(r["ok"]):
+			_fechar_overlay()
+			mostrar_datapacks()
+			_aviso("Datapack importado.")
+		else:
+			_aviso(str(r["erro"])))
+	botoes.add_child(_expandir(colar))
+	var fechar := Tema.botao("Fechar")
+	fechar.pressed.connect(_fechar_overlay)
+	botoes.add_child(_expandir(fechar))
+	coluna.add_child(botoes)
+
+
+# ---------- Editor de datapack ----------
+
+func _campo(rotulo_texto: String, valor: String) -> LineEdit:
+	var campo := LineEdit.new()
+	campo.text = valor
+	campo.placeholder_text = rotulo_texto
+	campo.custom_minimum_size = Vector2(0, 52)
+	campo.add_theme_font_size_override("font_size", 18)
+	return campo
+
+
+func _linha_campo(rotulo_texto: String, controle: Control) -> HBoxContainer:
+	var linha := _linha(10)
+	var rotulo := Tema.rotulo(rotulo_texto, 16)
+	rotulo.custom_minimum_size = Vector2(190, 0)
+	linha.add_child(rotulo)
+	linha.add_child(_expandir(controle))
+	return linha
+
+
+func _spin(valor: int, minimo: int, maximo: int) -> SpinBox:
+	var spin := SpinBox.new()
+	spin.min_value = minimo
+	spin.max_value = maximo
+	spin.value = valor
+	spin.custom_minimum_size = Vector2(0, 52)
+	spin.add_theme_font_size_override("font_size", 18)
+	return spin
+
+
+func _editor_novo() -> void:
+	_editor_pack = Datapacks.pack_completo_do_padrao("Meu datapack")
+	_editor_sobrescrever = false
+	_editor_pais_id = "BRA"
+	mostrar_editor_pack()
+
+
+func _editor_abrir(pack_id: String) -> void:
+	var pack := Datapacks.carregar(pack_id)
+	if pack.is_empty():
+		_aviso("Datapack inválido ou não encontrado.")
+		return
+	# padrão/exemplo não se edita direto: vira cópia sua primeiro
+	var eh_usuario := FileAccess.file_exists(
+		Datapacks.PASTA + "/" + pack_id + ".json")
+	if not eh_usuario:
+		var r := Datapacks.duplicar(pack_id)
+		if not bool(r["ok"]):
+			_aviso(str(r["erro"]))
+			return
+		pack = Datapacks.carregar(str(r["id"]))
+		_aviso("Cópia criada p/ editar (o original fica intacto).")
+	_editor_pack = pack
+	_editor_sobrescrever = true
+	_editor_pais_id = str(_editor_pack["paises"][0]["id"]) \
+		if not _editor_pack.get("paises", []).is_empty() else ""
+	mostrar_editor_pack()
+
+
+func _editor_salvar() -> void:
+	var r := Datapacks.salvar(_editor_pack, _editor_sobrescrever)
+	if bool(r["ok"]):
+		_editor_pack["id"] = str(r["id"])
+		_editor_sobrescrever = true
+		_aviso("Datapack salvo: " + str(_editor_pack["nome"]))
+	else:
+		_aviso("Não salvou: " + str(r["erro"]))
+
+
+func _editor_pais() -> Dictionary:
+	for pais in _editor_pack.get("paises", []):
+		if str(pais["id"]) == _editor_pais_id:
+			return pais
+	return {}
+
+
+func _editor_clube() -> Dictionary:
+	var pais := _editor_pais()
+	for clube in pais.get("clubes", []):
+		if str(clube.get("id", "")) == _editor_clube_id:
+			return clube
+	return {}
+
+
+func mostrar_editor_pack() -> void:
+	var coluna := _nova_tela()
+	var topo := _linha(10)
+	topo.add_child(_botao_voltar(mostrar_datapacks))
+	var salvar := Tema.botao("Salvar datapack", true)
+	salvar.custom_minimum_size = Vector2(230, 52)
+	salvar.pressed.connect(_editor_salvar)
+	topo.add_child(salvar)
+	coluna.add_child(topo)
+	coluna.add_child(Tema.titulo("Editor de datapack", 30))
+	var campo_nome := _campo("Nome do pack", str(_editor_pack.get("nome", "")))
+	campo_nome.text_changed.connect(func(t: String) -> void:
+		_editor_pack["nome"] = t)
+	coluna.add_child(_linha_campo("Nome", campo_nome))
+	var campo_autor := _campo("Autor", str(_editor_pack.get("autor", "")))
+	campo_autor.text_changed.connect(func(t: String) -> void:
+		_editor_pack["autor"] = t)
+	coluna.add_child(_linha_campo("Autor", campo_autor))
+	var campo_versao := _campo("Versão", str(_editor_pack.get("versao", "1.0")))
+	campo_versao.text_changed.connect(func(t: String) -> void:
+		_editor_pack["versao"] = t)
+	coluna.add_child(_linha_campo("Versão", campo_versao))
+	var campo_desc := _campo("Descrição", str(_editor_pack.get("descricao", "")))
+	campo_desc.text_changed.connect(func(t: String) -> void:
+		_editor_pack["descricao"] = t)
+	coluna.add_child(_linha_campo("Descrição", campo_desc))
+	var modo := OptionButton.new()
+	modo.add_item("Completo (substitui a base)", 0)
+	modo.add_item("Parcial (sobrepõe o padrão)", 1)
+	modo.selected = 0 if str(_editor_pack.get("modo", "completo")) == "completo" else 1
+	modo.custom_minimum_size = Vector2(0, 52)
+	modo.item_selected.connect(func(i: int) -> void:
+		_editor_pack["modo"] = "completo" if i == 0 else "parcial")
+	coluna.add_child(_linha_campo("Modo", modo))
+	coluna.add_child(Tema.titulo("Países", 22))
+	for pais in _editor_pack.get("paises", []):
+		var painel := Tema.cartao()
+		coluna.add_child(painel)
+		var linha := _linha(12)
+		painel.add_child(linha)
+		var textos := VBoxContainer.new()
+		textos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		textos.add_child(Tema.titulo("%s (%s)" % [
+			str(pais.get("nome", pais["id"])), str(pais["id"])], 20))
+		textos.add_child(Tema.rotulo("%s · força %d · %d clube(s)" % [
+			str(pais.get("continente", "")), int(pais.get("forca", 65)),
+			(pais.get("clubes", []) as Array).size()], 15))
+		linha.add_child(textos)
+		var abrir := Tema.botao("Clubes", true)
+		abrir.custom_minimum_size = Vector2(150, 54)
+		abrir.pressed.connect(func() -> void:
+			_editor_pais_id = str(pais["id"])
+			mostrar_editor_pais())
+		linha.add_child(abrir)
+		var remover := Tema.botao("Remover", false, true)
+		remover.custom_minimum_size = Vector2(140, 54)
+		remover.pressed.connect(func() -> void:
+			_confirmar("Remover país?",
+				"Remove " + str(pais.get("nome", pais["id"]))
+				+ " e os clubes dele do pack.",
+				func() -> void:
+					_editor_pack["paises"].erase(pais)
+					mostrar_editor_pack()))
+		linha.add_child(remover)
+	var adicionar := Tema.botao("Adicionar país")
+	adicionar.custom_minimum_size = Vector2(0, 54)
+	adicionar.pressed.connect(_editor_adicionar_pais)
+	coluna.add_child(adicionar)
+
+
+func _editor_adicionar_pais() -> void:
+	var n: int = _editor_pack.get("paises", []).size() + 1
+	var pais_id := "P" + str(n)
+	while true:
+		var existe := false
+		for pais in _editor_pack.get("paises", []):
+			if str(pais["id"]) == pais_id:
+				existe = true
+		if not existe:
+			break
+		n += 1
+		pais_id = "P" + str(n)
+	_editor_pack["paises"].append({
+		"id": pais_id, "nome": "País novo", "continente": "Europa",
+		"forca": 65, "pool": "en",
+		"clubes": [
+			{"id": pais_id + "-1", "nome": "Clube Um FC",
+				"corPrincipal": "#2c4f73", "corSecundaria": "#f2f2f2",
+				"forca": 68},
+			{"id": pais_id + "-2", "nome": "Clube Dois FC",
+				"corPrincipal": "#7a2c2c", "corSecundaria": "#f2f2f2",
+				"forca": 66},
+		],
+	})
+	_editor_pais_id = pais_id
+	mostrar_editor_pais()
+	_aviso("País criado — edite nome, força e clubes.")
+
+
+func mostrar_editor_pais() -> void:
+	var pais := _editor_pais()
+	if pais.is_empty():
+		mostrar_editor_pack()
+		return
+	var coluna := _nova_tela()
+	var topo := _linha(10)
+	topo.add_child(_botao_voltar(mostrar_editor_pack))
+	var salvar := Tema.botao("Salvar datapack", true)
+	salvar.custom_minimum_size = Vector2(230, 52)
+	salvar.pressed.connect(_editor_salvar)
+	topo.add_child(salvar)
+	coluna.add_child(topo)
+	coluna.add_child(Tema.titulo("Editar país — " + str(pais["id"]), 28))
+	var campo_nome := _campo("Nome do país", str(pais.get("nome", "")))
+	campo_nome.text_changed.connect(func(t: String) -> void: pais["nome"] = t)
+	coluna.add_child(_linha_campo("Nome", campo_nome))
+	var continente := OptionButton.new()
+	for i in Datapacks.CONTINENTES.size():
+		continente.add_item(str(Datapacks.CONTINENTES[i]), i)
+		if str(pais.get("continente", "")) == str(Datapacks.CONTINENTES[i]):
+			continente.selected = i
+	continente.custom_minimum_size = Vector2(0, 52)
+	continente.item_selected.connect(func(i: int) -> void:
+		pais["continente"] = str(Datapacks.CONTINENTES[i]))
+	coluna.add_child(_linha_campo("Continente", continente))
+	var forca := _spin(int(pais.get("forca", 65)), 30, 99)
+	forca.value_changed.connect(func(v: float) -> void:
+		pais["forca"] = int(v))
+	coluna.add_child(_linha_campo("Força do país", forca))
+	coluna.add_child(Tema.titulo("Clubes", 22))
+	for clube in pais.get("clubes", []):
+		var painel := Tema.cartao()
+		coluna.add_child(painel)
+		var linha := _linha(12)
+		painel.add_child(linha)
+		linha.add_child(Tema.Escudo.new({
+			"nome": str(clube.get("nome", "?")),
+			"corPrincipal": str(clube.get("corPrincipal", "#2c4f73")),
+			"corSecundaria": str(clube.get("corSecundaria", "#f2f2f2")),
+		}, 52))
+		var textos := VBoxContainer.new()
+		textos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		textos.add_child(Tema.titulo(str(clube.get("nome", "?")), 20))
+		textos.add_child(Tema.rotulo("Força %d · %s" % [
+			int(clube.get("forca", int(pais.get("forca", 65)))),
+			"%d jogador(es) definidos" % (clube.get("jogadores", []) as Array).size()
+			if not (clube.get("jogadores", []) as Array).is_empty()
+			else "elenco gerado"], 15))
+		linha.add_child(textos)
+		var editar := Tema.botao("Editar", true)
+		editar.custom_minimum_size = Vector2(150, 54)
+		editar.pressed.connect(func() -> void:
+			_editor_clube_id = str(clube.get("id", ""))
+			mostrar_editor_clube())
+		linha.add_child(editar)
+	var adicionar := Tema.botao("Adicionar clube")
+	adicionar.custom_minimum_size = Vector2(0, 54)
+	adicionar.pressed.connect(func() -> void:
+		var novo_id := str(pais["id"]) + "-" + str(pais["clubes"].size() + 1)
+		pais["clubes"].append({
+			"id": novo_id, "nome": "Clube novo FC",
+			"corPrincipal": "#2c4f73", "corSecundaria": "#f2f2f2",
+			"forca": int(pais.get("forca", 65))})
+		_editor_clube_id = novo_id
+		mostrar_editor_clube())
+	coluna.add_child(adicionar)
+
+
+func _editor_materializar_jogadores(clube: Dictionary) -> void:
+	if not (clube.get("jogadores", []) as Array).is_empty():
+		return
+	var mundo := Datapacks.gerar_mundo(_editor_pack)
+	var definidos: Array = []
+	for j in GeradorMundo.elenco_do_mundo(mundo, str(clube["id"])):
+		definidos.append({
+			"nome": j["nome"], "posicao": j["posicao"],
+			"idade": int(j["idade"]), "ger": int(j["ger"]),
+			"potencial": int(j["potencial"])})
+	clube["jogadores"] = definidos
+
+
+func mostrar_editor_clube() -> void:
+	var clube := _editor_clube()
+	if clube.is_empty():
+		mostrar_editor_pais()
+		return
+	var coluna := _nova_tela()
+	var topo := _linha(10)
+	topo.add_child(_botao_voltar(mostrar_editor_pais))
+	var salvar := Tema.botao("Salvar datapack", true)
+	salvar.custom_minimum_size = Vector2(230, 52)
+	salvar.pressed.connect(_editor_salvar)
+	topo.add_child(salvar)
+	coluna.add_child(topo)
+	coluna.add_child(Tema.titulo("Editar clube", 28))
+	var campo_nome := _campo("Nome do clube", str(clube.get("nome", "")))
+	campo_nome.text_changed.connect(func(t: String) -> void: clube["nome"] = t)
+	coluna.add_child(_linha_campo("Nome", campo_nome))
+	var campo_cor1 := _campo("#rrggbb", str(clube.get("corPrincipal", "#2c4f73")))
+	campo_cor1.text_changed.connect(func(t: String) -> void:
+		clube["corPrincipal"] = t)
+	coluna.add_child(_linha_campo("Cor principal", campo_cor1))
+	var campo_cor2 := _campo("#rrggbb", str(clube.get("corSecundaria", "#f2f2f2")))
+	campo_cor2.text_changed.connect(func(t: String) -> void:
+		clube["corSecundaria"] = t)
+	coluna.add_child(_linha_campo("Cor secundária", campo_cor2))
+	var forca := _spin(int(clube.get("forca", 65)), 30, 99)
+	forca.value_changed.connect(func(v: float) -> void:
+		clube["forca"] = int(v))
+	coluna.add_child(_linha_campo("Força", forca))
+	var orcamento := _spin(int(clube.get("orcamento", 0)), 0, 999)
+	orcamento.value_changed.connect(func(v: float) -> void:
+		if int(v) > 0:
+			clube["orcamento"] = int(v)
+		else:
+			clube.erase("orcamento"))
+	coluna.add_child(_linha_campo("Orçamento (0 = auto)", orcamento))
+	var remover_clube := Tema.botao("Remover clube do pack", false, true)
+	remover_clube.custom_minimum_size = Vector2(0, 52)
+	remover_clube.pressed.connect(func() -> void:
+		_confirmar("Remover clube?",
+			"Remove " + str(clube.get("nome", "")) + " do pack.",
+			func() -> void:
+				_editor_pais()["clubes"].erase(clube)
+				mostrar_editor_pais()))
+	coluna.add_child(remover_clube)
+	coluna.add_child(Tema.titulo("Jogadores", 22))
+	if (clube.get("jogadores", []) as Array).is_empty():
+		coluna.add_child(Tema.rotulo(
+			"Elenco gerado pela força do clube. Toque abaixo p/ "
+			+ "materializar e editar jogador por jogador."))
+		var materializar := Tema.botao("Editar jogadores deste clube")
+		materializar.custom_minimum_size = Vector2(0, 54)
+		materializar.pressed.connect(func() -> void:
+			_editor_materializar_jogadores(clube)
+			mostrar_editor_clube())
+		coluna.add_child(materializar)
+	else:
+		for i in clube["jogadores"].size():
+			var j: Dictionary = clube["jogadores"][i]
+			var linha := _linha(10)
+			var rotulo := Tema.rotulo("%s · %s · %d anos · GER %d · pot. %d" % [
+				str(j.get("nome", "?")), str(j.get("posicao", "")),
+				int(j.get("idade", 25)), int(j.get("ger", 65)),
+				int(j.get("potencial", int(j.get("ger", 65))))], 16)
+			rotulo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			linha.add_child(rotulo)
+			var editar := Tema.botao("Editar")
+			editar.custom_minimum_size = Vector2(130, 48)
+			editar.pressed.connect(mostrar_editor_jogador.bind(i))
+			linha.add_child(editar)
+			coluna.add_child(linha)
+		var adicionar := Tema.botao("Adicionar jogador")
+		adicionar.custom_minimum_size = Vector2(0, 54)
+		adicionar.pressed.connect(func() -> void:
+			clube["jogadores"].append({
+				"nome": "Jogador novo", "posicao": "MO", "idade": 22,
+				"ger": 65, "potencial": 72})
+			mostrar_editor_jogador(clube["jogadores"].size() - 1))
+		coluna.add_child(adicionar)
+
+
+func mostrar_editor_jogador(indice: int) -> void:
+	var clube := _editor_clube()
+	if clube.is_empty() or indice < 0 \
+			or indice >= (clube.get("jogadores", []) as Array).size():
+		mostrar_editor_clube()
+		return
+	var j: Dictionary = clube["jogadores"][indice]
+	var coluna := _nova_tela()
+	coluna.add_child(_botao_voltar(mostrar_editor_clube))
+	coluna.add_child(Tema.titulo("Editar jogador", 28))
+	var campo_nome := _campo("Nome", str(j.get("nome", "")))
+	campo_nome.text_changed.connect(func(t: String) -> void: j["nome"] = t)
+	coluna.add_child(_linha_campo("Nome", campo_nome))
+	var posicao := OptionButton.new()
+	for i in GeradorMundo.POSICOES.size():
+		var pos := str(GeradorMundo.POSICOES[i])
+		posicao.add_item(pos + " — " + str(GeradorMundo.NOMES_POSICAO[pos]), i)
+		if str(j.get("posicao", "")) == pos:
+			posicao.selected = i
+	posicao.custom_minimum_size = Vector2(0, 52)
+	posicao.item_selected.connect(func(i: int) -> void:
+		j["posicao"] = str(GeradorMundo.POSICOES[i]))
+	coluna.add_child(_linha_campo("Posição", posicao))
+	var idade := _spin(int(j.get("idade", 25)), 14, 50)
+	idade.value_changed.connect(func(v: float) -> void: j["idade"] = int(v))
+	coluna.add_child(_linha_campo("Idade", idade))
+	var ger := _spin(int(j.get("ger", 65)), 30, 99)
+	ger.value_changed.connect(func(v: float) -> void:
+		j["ger"] = int(v)
+		if int(j.get("potencial", int(v))) < int(v):
+			j["potencial"] = int(v))
+	coluna.add_child(_linha_campo("GER", ger))
+	var potencial := _spin(int(j.get("potencial", int(j.get("ger", 65)))), 30, 99)
+	potencial.value_changed.connect(func(v: float) -> void:
+		j["potencial"] = maxi(int(v), int(j.get("ger", 65))))
+	coluna.add_child(_linha_campo("Potencial", potencial))
+	var voltar := Tema.botao("Pronto — voltar ao clube", true)
+	voltar.custom_minimum_size = Vector2(0, 56)
+	voltar.pressed.connect(mostrar_editor_clube)
+	coluna.add_child(voltar)
+	var remover := Tema.botao("Remover jogador", false, true)
+	remover.custom_minimum_size = Vector2(0, 52)
+	remover.pressed.connect(func() -> void:
+		clube["jogadores"].remove_at(indice)
+		mostrar_editor_clube())
+	coluna.add_child(remover)

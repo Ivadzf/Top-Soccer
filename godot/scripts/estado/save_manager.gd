@@ -4,8 +4,8 @@ extends RefCounted
 # Save em 3 slots, JSON em user://saves/. Escrita segura: grava .tmp,
 # mantém .bak da versão anterior e só então move para o definitivo.
 # Se o definitivo corromper, a leitura cai para o backup.
-# Formato v7 (Lote 6: olheiros, academia, nível de treinamento);
-# saves v1–v6 migram na leitura.
+# Formato v8 (Lote 7: datapack da carreira); saves v1–v7 migram
+# na leitura (carreira antiga = pack padrão).
 
 const TOTAL_SLOTS := 3
 const PASTA := "user://saves"
@@ -93,6 +93,8 @@ static func listar_slots() -> Array:
 				"temporada": int(carreira["temporada"]),
 				"semana": int(carreira["semana"]),
 				"atualizadoEm": str(carreira["atualizadoEm"]),
+			"packId": str(carreira.get("packId", Datapacks.ID_PADRAO)),
+			"packNome": str(carreira.get("packNome", "Padrão do Top Soccer")),
 			})
 	return slots
 
@@ -232,6 +234,11 @@ static func _migrar_se_preciso(c: Dictionary) -> bool:
 	# v7 (Lote 6): 1 olheiro inicial, academia nível 1 vazia
 	# (fornada liberada), nível de treinamento pela força do clube
 	Estrutura.reparar(c)
+	# v8 (Lote 7): carreira antiga nasceu no pack padrão
+	if not c.has("packId") or str(c["packId"]) == "":
+		c["packId"] = Datapacks.ID_PADRAO
+	if not c.has("packNome") or str(c["packNome"]) == "":
+		c["packNome"] = "Padrão do Top Soccer"
 	c["versao"] = Carreiras.VERSAO_SAVE
 	if versao_arquivo < Carreiras.VERSAO_SAVE:
 		Carreiras.adicionar_evento(c, "save_migrado", {

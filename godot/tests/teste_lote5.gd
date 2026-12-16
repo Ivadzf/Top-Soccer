@@ -27,7 +27,7 @@ func _init() -> void:
 	var mundo := GeradorMundo.gerar_mundo()
 	var c := Carreiras.criar(mundo, "BRA-1", 1)
 	c["seedCarreira"] = "teste-lote5"
-	_confere(int(c["versao"]) == 7, "save novo é v7")
+	_confere(int(c["versao"]) == 8, "save novo é v7")
 	_confere(c["coeficientes"].size() == c["mundo"]["paises"].size(),
 		"coeficientes iniciais p/ todos os países")
 	var ranking_inicial := Premios.ranking_coeficientes(c)
@@ -202,7 +202,7 @@ func _init() -> void:
 	SaveManager._normalizar(v5)
 	SaveManager._migrar_se_preciso(v5)
 	var normalizada: Dictionary = v5
-	_confere(int(normalizada["versao"]) == 7, "migração sobe p/ v7")
+	_confere(int(normalizada["versao"]) == 8, "migração sobe p/ v7")
 	_confere(normalizada["coeficientes"].size() ==
 		normalizada["mundo"]["paises"].size(),
 		"migração cria coeficientes iniciais")
