@@ -14,7 +14,7 @@ var _overlay: Control
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mostrar_inicio()
 
 
@@ -38,7 +38,7 @@ func _nova_tela() -> VBoxContainer:
 		filho.queue_free()
 	_overlay = null
 	var margem := MarginContainer.new()
-	margem.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margem.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margem.add_theme_constant_override("margin_left", 28)
 	margem.add_theme_constant_override("margin_right", 28)
 	margem.add_theme_constant_override("margin_top", 22)
@@ -80,11 +80,11 @@ func _confirmar(titulo_texto: String, mensagem: String, ao_confirmar: Callable) 
 	_fechar_overlay()
 	var fundo := ColorRect.new()
 	fundo.color = Color(0, 0, 0, 0.62)
-	fundo.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fundo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(fundo)
 	_overlay = fundo
 	var centro := CenterContainer.new()
-	centro.set_anchors_preset(Control.PRESET_FULL_RECT)
+	centro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fundo.add_child(centro)
 	var painel := Tema.cartao()
 	painel.custom_minimum_size = Vector2(520, 0)
@@ -116,7 +116,7 @@ func _fechar_overlay() -> void:
 
 func _aviso(mensagem: String) -> void:
 	var rotulo := Tema.rotulo(mensagem, 18, Tema.ACENTO, true)
-	rotulo.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	rotulo.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	rotulo.position.y -= 90
 	add_child(rotulo)
 	var tween := create_tween()
@@ -443,6 +443,9 @@ func _mostrar_partida_2d(detalhe: Dictionary) -> void:
 	_overlay = null
 	var partida := Partida2D.new()
 	partida.configurar(detalhe, carreira)
+	# âncoras+offsets explícitos antes de entrar na árvore (só âncoras
+	# manteriam o Control 0x0 — ver partida_2d.gd _ready)
+	partida.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(partida)
 	partida.terminou.connect(func() -> void:
 		if bool(carreira["temporadaEncerrada"]):
@@ -747,7 +750,7 @@ func mostrar_elenco() -> void:
 		# linha inteira clicável
 		var botao_linha := Button.new()
 		botao_linha.flat = true
-		botao_linha.set_anchors_preset(Control.PRESET_FULL_RECT)
+		botao_linha.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		botao_linha.focus_mode = Control.FOCUS_NONE
 		var jogador_ref: Dictionary = jogador
 		botao_linha.pressed.connect(func() -> void:
@@ -759,11 +762,11 @@ func _mostrar_ficha(jogador: Dictionary, clube: Dictionary) -> void:
 	_fechar_overlay()
 	var fundo := ColorRect.new()
 	fundo.color = Color(0, 0, 0, 0.62)
-	fundo.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fundo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(fundo)
 	_overlay = fundo
 	var centro := CenterContainer.new()
-	centro.set_anchors_preset(Control.PRESET_FULL_RECT)
+	centro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fundo.add_child(centro)
 	var painel := Tema.cartao()
 	painel.custom_minimum_size = Vector2(560, 0)

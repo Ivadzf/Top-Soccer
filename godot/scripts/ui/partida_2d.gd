@@ -77,13 +77,23 @@ func _montar_time(titulares: Array, casa: bool) -> void:
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# set_anchors_and_offsets_preset (não set_anchors_preset): só âncoras
+	# preservam o retângulo atual via offsets — um Control criado em
+	# código nasce 0x0 e continuaria 0x0 mesmo full rect (bug visto no
+	# celular em 2026-12-16: só o HUD superior, campo/botões fora).
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_construir_hud()
+	queue_redraw()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED:
+		queue_redraw()
 
 
 func _construir_hud() -> void:
 	var topo := HBoxContainer.new()
-	topo.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	topo.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	topo.offset_left = 16
 	topo.offset_right = -16
 	topo.offset_top = 10
@@ -103,14 +113,14 @@ func _construir_hud() -> void:
 	topo.add_child(_rotulo_relogio)
 
 	_rotulo_banner = Tema.titulo("", 40)
-	_rotulo_banner.set_anchors_preset(Control.PRESET_CENTER)
+	_rotulo_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_rotulo_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_rotulo_banner.add_theme_color_override("font_color", Tema.OURO)
 	_rotulo_banner.modulate.a = 0.0
 	add_child(_rotulo_banner)
 
 	var baixo := HBoxContainer.new()
-	baixo.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	baixo.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	baixo.offset_left = 16
 	baixo.offset_right = -16
 	baixo.offset_top = -76
