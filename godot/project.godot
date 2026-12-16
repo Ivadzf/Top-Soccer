@@ -1,0 +1,31 @@
+; Engine configuration file.
+; Top Soccer — Godot 4.8 (migração do Kotlin, Lotes 1+2 + partida 2D)
+
+config_version=5
+
+[application]
+
+config/name="Top Soccer"
+config/description="Manager de futebol: mundo todo, sua carreira."
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation="landscape"
+
+[gui]
+
+theme/default_font_multichannel_signed_distance_field=true
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0.039, 0.122, 0.086, 1)

@@ -1,0 +1,161 @@
+class_name SaveManager
+extends RefCounted
+
+# Save em 3 slots, JSON em user://saves/. Escrita segura: grava .tmp,
+# mantém .bak da versão anterior e só então move para o definitivo.
+# Se o definitivo corromper, a leitura cai para o backup.
+# Mesmo formato v2 do Kotlin (save v1 migra na leitura).
+
+const TOTAL_SLOTS := 3
+const PASTA := "user://saves"
+
+
+static func _caminho(slot: int, sufixo: String = "") -> String:
+	return PASTA + "/slot" + str(slot) + ".json" + sufixo
+
+
+static func salvar(carreira: Dictionary) -> bool:
+	DirAccess.make_dir_recursive_absolute(PASTA)
+	carreira["atualizadoEm"] = Carreiras.agora_iso()
+	var json := JSON.stringify(carreira)
+	var tmp := _caminho(int(carreira["slot"]), ".tmp")
+	var arquivo := FileAccess.open(tmp, FileAccess.WRITE)
+	if arquivo == null:
+		push_error("Não consegui abrir o save temporário: " + tmp)
+		return false
+	arquivo.store_string(json)
+	arquivo.flush()
+	arquivo.close()
+
+	var definitivo := _caminho(int(carreira["slot"]))
+	var dir := DirAccess.open(PASTA)
+	if dir == null:
+		return false
+	if FileAccess.file_exists(definitivo):
+		dir.copy(definitivo, _caminho(int(carreira["slot"]), ".bak"))
+	if dir.rename(tmp, definitivo) != OK:
+		# rename pode falhar em alguns sistemas: copia e apaga
+		if dir.copy(tmp, definitivo) != OK:
+			return false
+		dir.remove(tmp)
+	return true
+
+
+static func carregar(slot: int) -> Dictionary:
+	var carreira := _ler_arquivo(_caminho(slot))
+	if not carreira.is_empty():
+		return carreira
+	return _ler_arquivo(_caminho(slot, ".bak"))
+
+
+static func _ler_arquivo(caminho: String) -> Dictionary:
+	if not FileAccess.file_exists(caminho):
+		return {}
+	var arquivo := FileAccess.open(caminho, FileAccess.READ)
+	if arquivo == null:
+		return {}
+	var texto := arquivo.get_as_text()
+	arquivo.close()
+	var parsed: Variant = JSON.parse_string(texto)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {}
+	var carreira: Dictionary = parsed
+	_normalizar(carreira)
+	if not _migrar_se_preciso(carreira):
+		return {}
+	return carreira
+
+
+static func apagar(slot: int) -> void:
+	var dir := DirAccess.open(PASTA)
+	if dir == null:
+		return
+	for sufixo in ["", ".bak", ".tmp"]:
+		var caminho := _caminho(slot, sufixo)
+		if FileAccess.file_exists(caminho):
+			dir.remove(caminho)
+
+
+## Metadados dos slots p/ tela inicial: [{slot, vazio, clubeNome, ...}]
+static func listar_slots() -> Array:
+	var slots: Array = []
+	for slot in range(1, TOTAL_SLOTS + 1):
+		var carreira := carregar(slot)
+		if carreira.is_empty():
+			slots.append({"slot": slot, "vazio": true})
+		else:
+			var clube := GeradorMundo.clube_do_mundo(
+				carreira["mundo"], str(carreira["clubeId"]))
+			slots.append({
+				"slot": slot, "vazio": false,
+				"clubeNome": str(clube.get("nome", carreira["clubeId"])),
+				"temporada": int(carreira["temporada"]),
+				"semana": int(carreira["semana"]),
+				"atualizadoEm": str(carreira["atualizadoEm"]),
+			})
+	return slots
+
+
+static func primeiro_slot_livre() -> int:
+	for info in listar_slots():
+		if bool(info["vazio"]):
+			return int(info["slot"])
+	return 0
+
+
+# JSON devolve números como float: volta os campos inteiros p/ int.
+static func _normalizar(c: Dictionary) -> void:
+	for campo in ["versao", "slot", "temporada", "semana", "orcamento"]:
+		if c.has(campo):
+			c[campo] = int(c[campo])
+	var mundo: Dictionary = c.get("mundo", {})
+	for pais in mundo.get("paises", []):
+		pais["forca"] = int(pais["forca"])
+	for clube in mundo.get("clubes", []):
+		clube["forca"] = int(clube["forca"])
+		clube["orcamento"] = int(clube["orcamento"])
+		clube["gerMedio"] = float(clube["gerMedio"])
+	for j in mundo.get("jogadores", []):
+		j["idade"] = int(j["idade"])
+		j["ger"] = int(j["ger"])
+		j["potencial"] = int(j["potencial"])
+		j["valor"] = float(j["valor"])
+		for chave in j["atributos"]:
+			j["atributos"][chave] = int(j["atributos"][chave])
+	for p in c.get("partidas", []):
+		p["rodada"] = int(p["rodada"])
+		p["golsMandante"] = int(p["golsMandante"])
+		p["golsVisitante"] = int(p["golsVisitante"])
+	for jogador_id in c.get("stats", {}):
+		var st: Dictionary = c["stats"][jogador_id]
+		st["jogos"] = int(st["jogos"])
+		st["gols"] = int(st["gols"])
+		st["assistencias"] = int(st["assistencias"])
+	for e in c.get("eventos", []):
+		e["temporada"] = int(e["temporada"])
+		e["semana"] = int(e["semana"])
+
+
+# v1 (Lote 1) ganha calendário/stats; outra versão é inválida.
+static func _migrar_se_preciso(c: Dictionary) -> bool:
+	var versao_arquivo: int = int(c.get("versao", 0))
+	if versao_arquivo > Carreiras.VERSAO_SAVE or versao_arquivo < 1:
+		return false
+	if not c.has("seedCarreira") or str(c["seedCarreira"]) == "":
+		c["seedCarreira"] = str(c["mundo"]["seed"]) + ":slot" + str(c["slot"]) + \
+			":" + str(c["clubeId"]) + ":" + str(c["criadoEm"])
+	if not c.has("partidas") or (c["partidas"] as Array).is_empty():
+		c["partidas"] = Temporada.gerar_calendario(c["mundo"])
+	if not c.has("stats"):
+		c["stats"] = {}
+	if not c.has("campeoes"):
+		c["campeoes"] = {}
+	if not c.has("temporadaEncerrada"):
+		c["temporadaEncerrada"] = false
+	c["versao"] = Carreiras.VERSAO_SAVE
+	if versao_arquivo < Carreiras.VERSAO_SAVE:
+		Carreiras.adicionar_evento(c, "save_migrado", {
+			"deVersao": str(versao_arquivo),
+			"paraVersao": str(Carreiras.VERSAO_SAVE),
+		})
+	return true

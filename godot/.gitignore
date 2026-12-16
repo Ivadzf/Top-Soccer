@@ -1,0 +1,11 @@
+# Godot
+.godot/
+*.tmp
+
+# keystore binária: versionada como debug.keystore.b64 (texto) e
+# reconstruída no CI — binário não sobe pelo push atual
+debug.keystore
+
+# builds
+*.apk
+*.aab
