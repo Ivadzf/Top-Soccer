@@ -706,7 +706,9 @@ static func importar_texto(texto: String) -> Dictionary:
 	if not bool(v["ok"]):
 		return {"ok": false, "id": "", "erro": "; ".join(v["erros"])}
 	pack["id"] = _id_unico(str(pack.get("id", pack.get("nome", "importado"))))
-	return salvar(pack)
+	var r := salvar(pack)
+	r["nome"] = str(pack.get("nome", "Datapack"))
+	return r
 
 
 ## Pastas vasculhadas na importação: a do app e Documentos/TopSoccer
@@ -743,6 +745,55 @@ static func importar_arquivos() -> Array:
 			r["arquivo"] = arquivo
 			resultados.append(r)
 	return resultados
+
+
+## Importa um arquivo escolhido pelo seletor nativo (SAF no
+## Android), de qualquer pasta (Downloads etc.), sem permissão
+## ampla de armazenamento. O Godot entrega o caminho do arquivo
+## escolhido; no Android esse caminho pode ser temporário (cópia
+## feita pelo sistema), então copiamos os bytes p/ a pasta do app
+## antes de importar e apagamos a cópia depois — assim o pipeline
+## é o mesmo do "Buscar arquivos" e não depende do arquivo
+## original continuar acessível. Se vier um content:// que o
+## FileAccess não consiga abrir, o erro é claro.
+static func importar_caminho(caminho: String) -> Dictionary:
+	var nome_arquivo := caminho.get_file().uri_decode() \
+		.replace("/", "_").replace("\\", "_")
+	var extensao := nome_arquivo.get_extension().to_lower()
+	if extensao not in ["zip", "json"]:
+		return {"ok": false, "id": "", "nome": "",
+			"erro": "Arquivo não é datapack: escolha um .zip da "
+				+ "comunidade ou um .json do Top Soccer."}
+	var origem := FileAccess.open(caminho, FileAccess.READ)
+	if origem == null:
+		return {"ok": false, "id": "", "nome": "",
+			"erro": "Não consegui ler o arquivo escolhido ("
+				+ nome_arquivo + "). Tente de novo pelo seletor, "
+				+ "ou copie o pack p/ a pasta Downloads e escolha "
+				+ "de lá."}
+	var bytes := origem.get_buffer(origem.get_length())
+	origem.close()
+	if bytes.is_empty():
+		return {"ok": false, "id": "", "nome": "",
+			"erro": "Arquivo escolhido está vazio: " + nome_arquivo}
+	_garantir_pastas()
+	var copia := PASTA_IMPORTAR + "/" + nome_arquivo
+	var destino := FileAccess.open(copia, FileAccess.WRITE)
+	if destino == null:
+		return {"ok": false, "id": "", "nome": "",
+			"erro": "Não consegui copiar o arquivo p/ a pasta do jogo."}
+	destino.store_buffer(bytes)
+	destino.close()
+	var r: Dictionary
+	if extensao == "zip":
+		r = importar_zip(copia)
+	else:
+		r = importar_texto(bytes.get_string_from_utf8())
+	DirAccess.remove_absolute(copia)
+	r["arquivo"] = nome_arquivo
+	if not r.has("nome"):
+		r["nome"] = ""
+	return r
 
 
 # ---------- Importar ZIP da comunidade (formato WSC) ----------
@@ -948,7 +999,7 @@ static func importar_zip(caminho: String) -> Dictionary:
 		var salvo := carregar(pack_id)
 		salvo["logos"] = logos
 		salvar(salvo, true)
-	return {"ok": true, "id": pack_id, "erro": "",
+	return {"ok": true, "id": pack_id, "erro": "", "nome": nome_pack,
 		"clubesRenomeados": renomeados,
 		"jogadoresRenomeados": nomes_jogadores.size(),
 		"logos": logos.size()}

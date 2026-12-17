@@ -4590,21 +4590,25 @@ func _overlay_importar() -> void:
 	coluna.add_child(Tema.titulo("Importar datapack", 24))
 	var pastas := Datapacks.pastas_importacao()
 	var instrucao := Tema.rotulo(
-		"Sem root: coloque o arquivo do pack (.zip da comunidade ou "
-		+ ".json do Top Soccer) na pasta "
-		+ "Documentos/TopSoccer/datapacks do celular (pelo gerenciador "
-		+ "de arquivos) e toque em \"Buscar arquivos\". O ZIP vira um "
-		+ "pack cosmético: nomes e logos, sem atributos. Ou cole o "
-		+ "texto JSON do pack abaixo.\nPasta do app: "
-		+ ProjectSettings.globalize_path(str(pastas[0])), 15)
+		"1) \"Importar arquivo…\" abre o seletor do celular: escolha "
+		+ "o .zip da comunidade ou .json do Top Soccer de qualquer "
+		+ "pasta (Downloads etc.), sem permissão especial. O ZIP "
+		+ "vira pack cosmético: nomes e logos, sem atributos.\n"
+		+ "2) \"Buscar arquivos\" procura nas pastas conhecidas ("
+		+ "Documentos/TopSoccer/datapacks e a pasta do app: "
+		+ ProjectSettings.globalize_path(str(pastas[0])) + ").\n"
+		+ "3) Ou cole o texto JSON do pack abaixo.", 15)
 	instrucao.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	coluna.add_child(instrucao)
+	var escolher := Tema.botao("Importar arquivo…", true)
+	escolher.pressed.connect(_abrir_seletor_arquivo)
+	coluna.add_child(escolher)
 	var texto := TextEdit.new()
 	texto.custom_minimum_size = Vector2(0, 180)
 	texto.placeholder_text = "Cole aqui o JSON do datapack…"
 	coluna.add_child(texto)
 	var botoes := _linha(10)
-	var buscar := Tema.botao("Buscar arquivos", true)
+	var buscar := Tema.botao("Buscar arquivos")
 	buscar.pressed.connect(func() -> void:
 		var resultados := Datapacks.importar_arquivos()
 		_fechar_overlay()
@@ -4630,7 +4634,7 @@ func _overlay_importar() -> void:
 		if bool(r["ok"]):
 			_fechar_overlay()
 			mostrar_datapacks()
-			_aviso("Datapack importado.")
+			_aviso("Datapack importado: " + str(r.get("nome", "")))
 		else:
 			_aviso(str(r["erro"])))
 	botoes.add_child(_expandir(colar))
@@ -4638,6 +4642,34 @@ func _overlay_importar() -> void:
 	fechar.pressed.connect(_fechar_overlay)
 	botoes.add_child(_expandir(fechar))
 	coluna.add_child(botoes)
+
+
+## Seletor de arquivo do sistema (SAF no Android): o Davi escolhe
+## o datapack de qualquer pasta (Downloads etc.) sem permissão
+## ampla de armazenamento — a pasta Documentos/TopSoccer é
+## restrita no aparelho dele. Se o seletor nativo não existir
+## (desktop/VM), o Godot mostra o FileDialog interno.
+func _abrir_seletor_arquivo() -> void:
+	var dialogo := FileDialog.new()
+	dialogo.title = "Escolha o datapack (.zip ou .json)"
+	dialogo.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	dialogo.access = FileDialog.ACCESS_FILESYSTEM
+	dialogo.use_native_dialog = true
+	dialogo.filters = PackedStringArray([
+		"*.zip ; Datapack ZIP da comunidade",
+		"*.json ; Datapack JSON do Top Soccer"])
+	dialogo.file_selected.connect(func(caminho: String) -> void:
+		dialogo.queue_free()
+		var r := Datapacks.importar_caminho(caminho)
+		if bool(r["ok"]):
+			_fechar_overlay()
+			mostrar_datapacks()
+			_aviso("Datapack importado: " + str(r.get("nome", "")))
+		else:
+			_aviso(str(r["erro"])))
+	dialogo.canceled.connect(dialogo.queue_free)
+	add_child(dialogo)
+	dialogo.popup_centered_ratio(0.85)
 
 
 # ---------- Editor de datapack ----------

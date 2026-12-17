@@ -148,8 +148,11 @@ No repositório `Ivadzf/Top-Soccer` este projeto mora na pasta `godot/`
   **editor no jogo** (criar a partir do padrão; editar país, clube
   — nome/cores/força/orçamento — e jogador — nome/posição/idade/
   GER/potencial; adicionar/remover país, clube e jogador) e
-  **importar** por arquivo (`Documentos/TopSoccer/datapacks` no
-  celular, sem root, ou pasta do app) ou colando o JSON; **ZIP da
+  **importar** pelo seletor de arquivos do celular (botão
+  "Importar arquivo…", SAF: qualquer pasta, sem permissão ampla —
+  a pasta Documentos é restrita em alguns aparelhos), buscando nas
+  pastas conhecidas (`Documentos/TopSoccer/datapacks` ou pasta do
+  app) ou colando o JSON; **ZIP da
   comunidade** (formato WSC: `clubs.csv`/`players.csv`/
   `settings.csv` só `ID,Nome` + `club_logos/`) também importa, como
   pack parcial **cosmético** — nomes ordenados por ID renomeiam

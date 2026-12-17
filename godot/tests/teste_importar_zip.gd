@@ -130,6 +130,46 @@ func _init() -> void:
 	else:
 		print("OK    zip real ausente na VM, parse real pulado")
 
+	# --- seletor de arquivo: caminho arbitrário (Downloads etc.) ---
+	# zip sintético FORA das pastas conhecidas, como o SAF entregaria
+	var arbitrario := "/tmp/pack escolhido no seletor.zip"
+	_zip_sintetico(arbitrario)
+	var r4 := Datapacks.importar_caminho(arbitrario)
+	_confere(bool(r4["ok"]),
+		"importar_caminho importa zip de caminho arbitrário: "
+		+ str(r4["erro"]))
+	_confere(str(r4.get("nome", "")) == "pack escolhido no seletor",
+		"sucesso traz o nome do pack")
+	_confere(int(r4.get("clubesRenomeados", 0)) == 3
+		and int(r4.get("logos", 0)) == 1,
+		"mesmo pipeline: clubes renomeados e logo extraído")
+	_confere(not FileAccess.file_exists(
+		Datapacks.PASTA_IMPORTAR + "/pack escolhido no seletor.zip"),
+		"cópia temporária apagada depois de importar")
+	if bool(r4["ok"]):
+		Datapacks.excluir(str(r4["id"]))
+	DirAccess.remove_absolute(arbitrario)
+	var r5 := Datapacks.importar_caminho("/tmp/nao-existe.zip")
+	_confere(not bool(r5["ok"]) and str(r5["erro"]).contains("ler"),
+		"caminho ilegível rejeitado com mensagem clara")
+	var r6 := Datapacks.importar_caminho("/tmp/foto.png")
+	_confere(not bool(r6["ok"]) and str(r6["erro"]).contains(".zip"),
+		"extensão errada rejeitada com mensagem clara")
+	# json pelo mesmo caminho
+	var json_arbitrario := "/tmp/pack seletor.json"
+	var fj := FileAccess.open(json_arbitrario, FileAccess.WRITE)
+	fj.store_string(JSON.stringify({
+		"formato": "top-soccer-datapack", "versaoFormato": 1,
+		"id": "pack-seletor", "nome": "Pack do Seletor",
+		"modo": "parcial", "paises": []}))
+	fj.close()
+	var r7 := Datapacks.importar_caminho(json_arbitrario)
+	_confere(bool(r7["ok"]) and str(r7.get("nome", "")) == "Pack do Seletor",
+		"importar_caminho importa json de caminho arbitrário")
+	if bool(r7["ok"]):
+		Datapacks.excluir(str(r7["id"]))
+	DirAccess.remove_absolute(json_arbitrario)
+
 	DirAccess.remove_absolute(caminho)
 	DirAccess.remove_absolute(sem_clubes)
 	DirAccess.remove_absolute(corrompido)

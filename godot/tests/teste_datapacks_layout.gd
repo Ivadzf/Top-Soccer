@@ -85,6 +85,15 @@ func _process(_delta: float) -> bool:
 			and texto.contains("Exportar"),
 			"lista: ativar/editar/duplicar/exportar")
 		_screenshot("/tmp/datapacks.png")
+		_main._overlay_importar()
+	if _quadros == 25 and _etapa == 2:
+		var texto := _texto_tela()
+		_confere(texto.contains("Importar arquivo…")
+			and texto.contains("Buscar arquivos")
+			and texto.contains("Importar texto colado"),
+			"importar: seletor, pastas conhecidas e colar JSON")
+		_screenshot("/tmp/importar_pack.png")
+		_main._fechar_overlay()
 		_main._editor_novo()
 	if _quadros == 30 and _etapa == 2:
 		_etapa = 3
