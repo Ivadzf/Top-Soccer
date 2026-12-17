@@ -13,6 +13,7 @@ extends RefCounted
 const PASTA := "user://datapacks"
 const PASTA_IMPORTAR := "user://datapacks/importar"
 const PASTA_EXPORTAR := "user://datapacks/exportados"
+const PASTA_LOGOS := "user://datapacks/logos"
 const ID_PADRAO := "padrao"
 const FORMATO := "top-soccer-datapack"
 const VERSAO_FORMATO := 1
@@ -188,6 +189,10 @@ static func validar(pack: Variant) -> Dictionary:
 		erros.append("Pack completo precisa de pelo menos 1 país.")
 	if modo == "parcial" and paises.is_empty():
 		avisos.append("Pack parcial vazio: igual ao padrão.")
+	if p.has("nomesJogadores") and typeof(p["nomesJogadores"]) != TYPE_ARRAY:
+		erros.append("\"nomesJogadores\" deve ser uma lista de nomes.")
+	if p.has("logos") and typeof(p["logos"]) != TYPE_DICTIONARY:
+		erros.append("\"logos\" deve ser um mapa clube -> arquivo.")
 	var ids_paises := {}
 	var ids_clubes := {}
 	for pais in paises:
@@ -423,6 +428,22 @@ static func _mundo_das_defs(defs: Array, seed_texto: String) -> Dictionary:
 
 ## Mundo jogável do pack. Parcial mantém a seed padrão (renomear um
 ## clube não troca os jogadores gerados); completo tem seed própria.
+## Cosmético de pack importado de ZIP: nomes de jogadores na ordem
+## da base e logos por clube. Só renomeia/troca imagem — atributos,
+## posições e estrutura continuam os gerados.
+static func _aplicar_cosmetico(mundo: Dictionary, pack: Dictionary) -> Dictionary:
+	var nomes: Array = pack.get("nomesJogadores", [])
+	for i in mini(nomes.size(), mundo["jogadores"].size()):
+		var nome := str(nomes[i]).strip_edges()
+		if nome != "":
+			mundo["jogadores"][i]["nome"] = nome
+	var logos: Dictionary = pack.get("logos", {})
+	for clube in mundo["clubes"]:
+		if logos.has(str(clube["id"])):
+			clube["logo"] = str(logos[str(clube["id"])])
+	return mundo
+
+
 static func gerar_mundo(pack: Dictionary) -> Dictionary:
 	if str(pack.get("modo", "")) == "padrao" or str(pack.get("id", "")) == ID_PADRAO:
 		return GeradorMundo.gerar_mundo()
@@ -452,9 +473,11 @@ static func gerar_mundo(pack: Dictionary) -> Dictionary:
 				"forca": int(pais_pack.get("forca", 65)),
 				"pool": str(pais_pack.get("pool", "en")), "clubes": clubes,
 			})
-		return _mundo_das_defs(defs, "pack:" + str(pack.get("id", "sem-id")))
-	return _mundo_das_defs(_aplicar_overlay(_defs_do_padrao(), pack),
-		GeradorMundo.SEED_PADRAO)
+		return _aplicar_cosmetico(
+			_mundo_das_defs(defs, "pack:" + str(pack.get("id", "sem-id"))), pack)
+	return _aplicar_cosmetico(_mundo_das_defs(
+		_aplicar_overlay(_defs_do_padrao(), pack),
+		GeradorMundo.SEED_PADRAO), pack)
 
 
 # ---------- Armazenamento (user://datapacks/) ----------
@@ -584,7 +607,19 @@ static func excluir(id: String) -> bool:
 		return false
 	if pack_ativo() == id:
 		definir_ativo(ID_PADRAO)
+	_apagar_pasta(PASTA_LOGOS + "/" + id)
 	return DirAccess.remove_absolute(caminho) == OK
+
+
+static func _apagar_pasta(caminho: String) -> void:
+	var dir := DirAccess.open(caminho)
+	if dir == null:
+		return
+	for arquivo in dir.get_files():
+		DirAccess.remove_absolute(caminho + "/" + arquivo)
+	for sub in dir.get_directories():
+		_apagar_pasta(caminho + "/" + sub)
+	DirAccess.remove_absolute(caminho)
 
 
 ## Duplica qualquer pack p/ um pack do usuário editável.
@@ -597,8 +632,27 @@ static func duplicar(id: String) -> Dictionary:
 		if pack.is_empty():
 			return {"ok": false, "id": "", "erro": "Datapack não encontrado."}
 		pack["nome"] = str(pack.get("nome", "Datapack")) + " (cópia)"
+	var id_antigo := str(pack.get("id", ""))
 	pack["id"] = _id_unico(str(pack["nome"]))
-	return salvar(pack)
+	var r := salvar(pack)
+	# logos importados de ZIP acompanham a cópia (pasta própria)
+	if bool(r["ok"]) and pack.has("logos"):
+		var origem := PASTA_LOGOS + "/" + id_antigo
+		var destino := PASTA_LOGOS + "/" + str(r["id"])
+		var dir := DirAccess.open(origem)
+		if dir != null:
+			DirAccess.make_dir_recursive_absolute(destino)
+			for arquivo in dir.get_files():
+				DirAccess.copy_absolute(origem + "/" + arquivo,
+					destino + "/" + arquivo)
+			var copia := carregar(str(r["id"]))
+			var logos: Dictionary = copia.get("logos", {})
+			for clube_id in logos:
+				logos[clube_id] = str(logos[clube_id]).replace(
+					"/" + id_antigo + "/", "/" + str(r["id"]) + "/")
+			copia["logos"] = logos
+			salvar(copia, true)
+	return r
 
 
 # ---------- Pack ativo p/ nova carreira ----------
@@ -673,6 +727,11 @@ static func importar_arquivos() -> Array:
 		if dir == null:
 			continue
 		for arquivo in dir.get_files():
+			if arquivo.to_lower().ends_with(".zip"):
+				var rz := importar_zip(pasta + "/" + arquivo)
+				rz["arquivo"] = arquivo
+				resultados.append(rz)
+				continue
 			if not arquivo.ends_with(".json"):
 				continue
 			var f := FileAccess.open(pasta + "/" + arquivo, FileAccess.READ)
@@ -684,3 +743,212 @@ static func importar_arquivos() -> Array:
 			r["arquivo"] = arquivo
 			resultados.append(r)
 	return resultados
+
+
+# ---------- Importar ZIP da comunidade (formato WSC) ----------
+#
+# Os datapacks que circulam são ZIP com CSVs sem cabeçalho, só
+# "ID,Nome" (clubs.csv, players.csv, settings.csv) e imagens em
+# club_logos/<id>.webp. Não há atributo nenhum: no jogo original o
+# pack só renomeia entidades do template e troca imagens. Como não
+# temos o template de IDs nem atributos, a conversão é cosmética:
+# clubes e jogadores do CSV, ordenados por ID, renomeiam os da
+# nossa base na ordem dela (o i-ésimo nome vai p/ o i-ésimo clube/
+# jogador gerado), e o logo club_logos/<id> vira o escudo do clube
+# correspondente. Força, posição, idade e estrutura não mudam.
+
+## "ID,Nome" por linha, tolerando aspas, vírgula dentro do nome
+## (com ou sem aspas), CRLF e linhas vazias. Ordenado por ID,
+## ID repetido mantém o primeiro, nome vazio é ignorado.
+static func _parse_csv_id_nome(texto: String) -> Array:
+	var por_id := {}
+	for linha_bruta in texto.split("\n"):
+		var linha := linha_bruta.strip_edges()
+		if linha == "":
+			continue
+		var virgula := linha.find(",")
+		if virgula < 0:
+			continue
+		var id_texto := linha.substr(0, virgula).strip_edges()
+		if not id_texto.is_valid_int():
+			continue
+		var nome := linha.substr(virgula + 1).strip_edges()
+		if nome.length() >= 2 and nome.begins_with("\"") \
+				and nome.ends_with("\""):
+			nome = nome.substr(1, nome.length() - 2).replace("\"\"", "\"")
+		nome = nome.strip_edges()
+		var id := int(id_texto)
+		if nome != "" and not por_id.has(id):
+			por_id[id] = nome
+	var ids := por_id.keys()
+	ids.sort()
+	var saida: Array = []
+	for id in ids:
+		saida.append({"id": id, "nome": por_id[id]})
+	return saida
+
+
+static func _parse_settings(texto: String) -> Dictionary:
+	var settings := {}
+	for linha_bruta in texto.split("\n"):
+		var linha := linha_bruta.strip_edges()
+		var virgula := linha.find(",")
+		if virgula < 0:
+			continue
+		var chave := linha.substr(0, virgula).strip_edges()
+		var valor := linha.substr(virgula + 1).strip_edges()
+		if chave != "":
+			settings[chave] = valor
+	return settings
+
+
+## Lê o ZIP sem salvar nada: {ok, erro, settings, clubes,
+## jogadores, logosPorId} — clubes/jogadores já ordenados por ID,
+## logosPorId mapeia o ID do CSV p/ o caminho da imagem no ZIP.
+static func ler_zip_comunidade(caminho: String) -> Dictionary:
+	var leitor := ZIPReader.new()
+	if leitor.open(caminho) != OK:
+		return {"ok": false,
+			"erro": "Arquivo ZIP corrompido ou ilegível: "
+				+ caminho.get_file()}
+	var entradas := leitor.get_files()
+	var por_base := {}
+	var logos_por_id := {}
+	for entrada in entradas:
+		var base := entrada.get_file().to_lower()
+		if base in ["clubs.csv", "players.csv", "settings.csv"] \
+				and not por_base.has(base):
+			por_base[base] = entrada
+		var partes := entrada.to_lower().split("/")
+		if partes.size() >= 2 and partes[partes.size() - 2] == "club_logos":
+			var arquivo := entrada.get_file()
+			var stem := arquivo.get_basename()
+			var ext := arquivo.get_extension().to_lower()
+			if stem.is_valid_int() and ext in ["webp", "png"] \
+					and not logos_por_id.has(int(stem)):
+				logos_por_id[int(stem)] = entrada
+	if not por_base.has("clubs.csv"):
+		leitor.close()
+		return {"ok": false,
+			"erro": "ZIP sem clubs.csv — não parece um datapack "
+				+ "da comunidade: " + caminho.get_file()}
+	var clubes := _parse_csv_id_nome(
+		leitor.read_file(por_base["clubs.csv"]).get_string_from_utf8())
+	var jogadores: Array = []
+	if por_base.has("players.csv"):
+		jogadores = _parse_csv_id_nome(
+			leitor.read_file(por_base["players.csv"]).get_string_from_utf8())
+	var settings := {}
+	if por_base.has("settings.csv"):
+		settings = _parse_settings(
+			leitor.read_file(por_base["settings.csv"]).get_string_from_utf8())
+	leitor.close()
+	if clubes.is_empty():
+		return {"ok": false,
+			"erro": "clubs.csv vazio ou ilegível: " + caminho.get_file()}
+	return {"ok": true, "erro": "", "settings": settings,
+		"clubes": clubes, "jogadores": jogadores,
+		"logosPorId": logos_por_id}
+
+
+## Clubes da base na ordem em que o mundo é gerado.
+static func _clubes_base_ordenados() -> Array:
+	var saida: Array = []
+	for pais_def in BaseMundo.PAISES:
+		var idx := 0
+		for clube_def in pais_def["clubes"]:
+			idx += 1
+			saida.append({"paisId": str(pais_def["id"]),
+				"clubeId": str(pais_def["id"]) + "-" + str(idx)})
+	return saida
+
+
+## Importa um .zip da comunidade e salva como pack parcial
+## cosmético do usuário. Retorna {ok, id, erro,
+## clubesRenomeados, jogadoresRenomeados, logos}.
+static func importar_zip(caminho: String) -> Dictionary:
+	var lido := ler_zip_comunidade(caminho)
+	if not bool(lido["ok"]):
+		return {"ok": false, "id": "", "erro": str(lido["erro"]),
+			"clubesRenomeados": 0, "jogadoresRenomeados": 0, "logos": 0}
+	var settings: Dictionary = lido["settings"]
+	var clubes_csv: Array = lido["clubes"]
+	var jogadores_csv: Array = lido["jogadores"]
+	var base := _clubes_base_ordenados()
+	var total_jogadores_base := base.size() * 22
+
+	# renomeia clubes da base na ordem, agrupado por país (overlay)
+	var paises_por_id := {}
+	var ordem_paises: Array = []
+	var renomeados := 0
+	for i in mini(clubes_csv.size(), base.size()):
+		var pais_id := str(base[i]["paisId"])
+		if not paises_por_id.has(pais_id):
+			paises_por_id[pais_id] = {"id": pais_id, "clubes": []}
+			ordem_paises.append(pais_id)
+		paises_por_id[pais_id]["clubes"].append({
+			"id": str(base[i]["clubeId"]),
+			"nome": str(clubes_csv[i]["nome"])})
+		renomeados += 1
+	var paises: Array = []
+	for pais_id in ordem_paises:
+		paises.append(paises_por_id[pais_id])
+
+	var nomes_jogadores: Array = []
+	for i in mini(jogadores_csv.size(), total_jogadores_base):
+		nomes_jogadores.append(str(jogadores_csv[i]["nome"]))
+
+	var nome_arquivo := caminho.get_file().get_basename()
+	var nome_pack := nome_arquivo.replace("_", " ").replace("-", " ").strip_edges()
+	if nome_pack == "":
+		nome_pack = str(settings.get("DataPackID", "Datapack importado"))
+	var pack := {
+		"formato": FORMATO, "versaoFormato": VERSAO_FORMATO,
+		"id": _id_unico(nome_pack), "nome": nome_pack,
+		"autor": str(settings.get("DataPackAuthor", "")),
+		"versao": "1.0", "modo": "parcial",
+		"descricao": "Importado de ZIP da comunidade (conversão "
+			+ "cosmética: só nomes de clubes/jogadores e logos, na "
+			+ "ordem dos IDs do arquivo; sem atributos nem estrutura "
+			+ "do original).",
+		"paises": paises, "nomesJogadores": nomes_jogadores,
+	}
+	var r := salvar(pack)
+	if not bool(r["ok"]):
+		return {"ok": false, "id": "", "erro": str(r["erro"]),
+			"clubesRenomeados": 0, "jogadoresRenomeados": 0, "logos": 0}
+	var pack_id := str(r["id"])
+
+	# logos: club_logos/<id do CSV> -> escudo do clube mapeado
+	var logos_por_id: Dictionary = lido["logosPorId"]
+	var logos := {}
+	if not logos_por_id.is_empty():
+		var leitor := ZIPReader.new()
+		if leitor.open(caminho) == OK:
+			var pasta := PASTA_LOGOS + "/" + pack_id
+			DirAccess.make_dir_recursive_absolute(pasta)
+			for i in mini(clubes_csv.size(), base.size()):
+				var csv_id := int(clubes_csv[i]["id"])
+				if not logos_por_id.has(csv_id):
+					continue
+				var entrada := str(logos_por_id[csv_id])
+				var bytes := leitor.read_file(entrada)
+				if bytes.is_empty():
+					continue
+				var destino := pasta + "/" + str(base[i]["clubeId"]) \
+					+ "." + entrada.get_extension().to_lower()
+				var arquivo := FileAccess.open(destino, FileAccess.WRITE)
+				if arquivo == null:
+					continue
+				arquivo.store_buffer(bytes)
+				arquivo.close()
+				logos[str(base[i]["clubeId"])] = destino
+			leitor.close()
+	if not logos.is_empty():
+		var salvo := carregar(pack_id)
+		salvo["logos"] = logos
+		salvar(salvo, true)
+	return {"ok": true, "id": pack_id, "erro": "",
+		"clubesRenomeados": renomeados,
+		"jogadoresRenomeados": nomes_jogadores.size(),
+		"logos": logos.size()}

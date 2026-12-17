@@ -665,23 +665,49 @@ class Icone:
 				draw_circle(c, r * 0.7, cor)
 
 
-## Escudo gerado: forma de escudo desenhada com as cores do clube.
+## Escudo do clube: imagem do datapack importado (logo extraído do
+## ZIP) quando houver e carregar; senão, forma desenhada com as
+## cores do clube.
 class Escudo:
 	extends Control
 	var cor1: Color
 	var cor2: Color
 	var iniciais: String
+	var textura: Texture2D = null
+	static var _cache_logos: Dictionary = {}
 
 	func _init(clube: Dictionary, tamanho: float = 64.0) -> void:
 		cor1 = Color(str(clube.get("corPrincipal", "#17406b")))
 		cor2 = Color(str(clube.get("corSecundaria", "#ffffff")))
 		iniciais = Tema.iniciais_clube(str(clube.get("nome", "?")))
+		var logo := str(clube.get("logo", ""))
+		if logo != "":
+			textura = _carregar_logo(logo)
 		custom_minimum_size = Vector2(tamanho, tamanho)
 		size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		clip_contents = false
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
+	static func _carregar_logo(caminho: String) -> Texture2D:
+		if _cache_logos.has(caminho):
+			return _cache_logos[caminho]
+		var tex: Texture2D = null
+		var imagem := Image.new()
+		if imagem.load(caminho) == OK and not imagem.is_empty():
+			tex = ImageTexture.create_from_image(imagem)
+		_cache_logos[caminho] = tex
+		return tex
+
 	func _draw() -> void:
+		if textura != null:
+			var tex_tamanho := textura.get_size()
+			if tex_tamanho.x > 0.0 and tex_tamanho.y > 0.0:
+				var escala := minf(size.x / tex_tamanho.x,
+					size.y / tex_tamanho.y)
+				var destino := tex_tamanho * escala
+				draw_texture_rect(textura,
+					Rect2((size - destino) / 2.0, destino), false)
+				return
 		var w := size.x
 		var h := size.y
 		var forma := PackedVector2Array([

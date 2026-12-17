@@ -4590,10 +4590,12 @@ func _overlay_importar() -> void:
 	coluna.add_child(Tema.titulo("Importar datapack", 24))
 	var pastas := Datapacks.pastas_importacao()
 	var instrucao := Tema.rotulo(
-		"Sem root: coloque o arquivo .json do pack na pasta "
+		"Sem root: coloque o arquivo do pack (.zip da comunidade ou "
+		+ ".json do Top Soccer) na pasta "
 		+ "Documentos/TopSoccer/datapacks do celular (pelo gerenciador "
-		+ "de arquivos) e toque em \"Buscar arquivos\". Ou cole o texto "
-		+ "JSON do pack abaixo.\nPasta do app: "
+		+ "de arquivos) e toque em \"Buscar arquivos\". O ZIP vira um "
+		+ "pack cosmético: nomes e logos, sem atributos. Ou cole o "
+		+ "texto JSON do pack abaixo.\nPasta do app: "
 		+ ProjectSettings.globalize_path(str(pastas[0])), 15)
 	instrucao.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	coluna.add_child(instrucao)
@@ -4608,13 +4610,19 @@ func _overlay_importar() -> void:
 		_fechar_overlay()
 		mostrar_datapacks()
 		if resultados.is_empty():
-			_aviso("Nenhum .json encontrado nas pastas de importação.")
+			_aviso("Nenhum .zip ou .json encontrado nas pastas de importação.")
 		else:
 			var ok := 0
+			var primeiro_erro := ""
 			for r in resultados:
 				if bool(r["ok"]):
 					ok += 1
-			_aviso("%d de %d pack(s) importado(s)." % [ok, resultados.size()]))
+				elif primeiro_erro == "":
+					primeiro_erro = str(r["erro"])
+			var msg := "%d de %d pack(s) importado(s)." % [ok, resultados.size()]
+			if primeiro_erro != "":
+				msg += " " + primeiro_erro
+			_aviso(msg))
 	botoes.add_child(_expandir(buscar))
 	var colar := Tema.botao("Importar texto colado")
 	colar.pressed.connect(func() -> void:

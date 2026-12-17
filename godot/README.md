@@ -149,7 +149,12 @@ No repositório `Ivadzf/Top-Soccer` este projeto mora na pasta `godot/`
   — nome/cores/força/orçamento — e jogador — nome/posição/idade/
   GER/potencial; adicionar/remover país, clube e jogador) e
   **importar** por arquivo (`Documentos/TopSoccer/datapacks` no
-  celular, sem root, ou pasta do app) ou colando o JSON. Pack
+  celular, sem root, ou pasta do app) ou colando o JSON; **ZIP da
+  comunidade** (formato WSC: `clubs.csv`/`players.csv`/
+  `settings.csv` só `ID,Nome` + `club_logos/`) também importa, como
+  pack parcial **cosmético** — nomes ordenados por ID renomeiam
+  clubes/jogadores da base na ordem dela e o logo vira o escudo do
+  clube mapeado (sem atributos nem estrutura do original) Pack
   parcial sobrepõe a base, completo substitui; inválido é rejeitado
   com mensagens claras e não quebra o jogo. A carreira guarda o
   pack dela e saves de packs diferentes coexistem
@@ -259,7 +264,10 @@ jogador são opcionais, exceto onde indicado:
 - **Importar**: na tela de datapacks, por arquivo colocado em
   `Documentos/TopSoccer/datapacks` no celular (gerenciador de
   arquivos, sem root) ou na pasta do app mostrada na tela, ou
-  colando o texto JSON. **Exportar** grava o `.json` em
+  colando o texto JSON. Aceita `.json` (formato acima) e `.zip` da
+  comunidade WSC (conversão cosmética de nomes/logos, ver acima);
+  logos extraídos ficam em `user://datapacks/logos/<pack>/` e somem
+  ao excluir o pack. **Exportar** grava o `.json` em
   `user://datapacks/exportados/` e mostra o caminho.
 - Pack inválido (JSON quebrado, posição errada, cor fora do formato,
   liga com 1 clube no modo completo…) é rejeitado com a lista de
