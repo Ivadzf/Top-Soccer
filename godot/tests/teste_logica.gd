@@ -28,8 +28,15 @@ func _init() -> void:
 	_confere(JSON.stringify(mundo) == JSON.stringify(mundo2), "geração determinística")
 
 	var carreira := Carreiras.criar(mundo, "BRA-1", 1)
-	_confere(carreira["partidas"].size() == 340, "340 partidas na temporada")
-	_confere(Temporada.total_semanas(carreira) == 14, "14 semanas")
+	var partidas_liga := 0
+	for p in carreira["partidas"]:
+		if str(p.get("tipo", "liga")) == "liga":
+			partidas_liga += 1
+	_confere(partidas_liga == 340, "340 partidas de liga na temporada")
+	_confere(carreira["partidas"].size() > 340,
+		"copa/continental somam partidas ao calendário")
+	_confere(Temporada.total_semanas(carreira) == 26,
+		"26 semanas multi-competição (Lote 8A)")
 
 	var detalhe_ok := false
 	var gols_total := 0
@@ -46,7 +53,7 @@ func _init() -> void:
 					detalhe_ok = false
 	for p in carreira["partidas"]:
 		gols_total += int(p["golsMandante"]) + int(p["golsVisitante"])
-	print("gols na temporada=", gols_total, " média=", float(gols_total) / 340.0)
+	print("gols na temporada=", gols_total, " partidas=", carreira["partidas"].size(), " média=", float(gols_total) / float(carreira["partidas"].size()))
 	_confere(detalhe_ok, "detalhe da partida do usuário com minutos válidos")
 	_confere(carreira["campeoes"].size() == 48, "48 campeões de liga")
 	var tab := Temporada.tabela(carreira, "BRA")
@@ -69,7 +76,13 @@ func _init() -> void:
 	print("prêmio do jogador=", premio, " temporada=", carreira["temporada"])
 	_confere(int(carreira["temporada"]) == 2027, "virada p/ 2027")
 	_confere(carreira["mundo"]["jogadores"].size() >= 3014, "elencos repostos após virada")
-	_confere(carreira["partidas"].size() == 340, "calendário novo")
+	var partidas_liga_nova := 0
+	for p in carreira["partidas"]:
+		if str(p.get("tipo", "liga")) == "liga":
+			partidas_liga_nova += 1
+	_confere(partidas_liga_nova == 340 and
+		Temporada.total_semanas(carreira) == 26,
+		"calendário novo multi-competição")
 
 	SaveManager.apagar(1)
 	_confere(SaveManager.carregar(1).is_empty(), "apagar slot limpa save")

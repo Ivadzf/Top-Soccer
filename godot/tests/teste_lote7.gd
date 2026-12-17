@@ -133,7 +133,7 @@ func _init() -> void:
 	var pack_ativo := Datapacks.carregar(Datapacks.pack_ativo())
 	var carreira := Carreiras.criar(Datapacks.gerar_mundo(pack_ativo),
 		"XYZ-1", 1, str(pack_ativo["id"]), str(pack_ativo["nome"]))
-	_confere(not carreira.is_empty() and int(carreira["versao"]) == 8
+	_confere(not carreira.is_empty() and int(carreira["versao"]) == 9
 		and str(carreira["packId"]) == "teste-completo",
 		"carreira nova nasce no pack escolhido (save v8)")
 	_confere(str(GeradorMundo.clube_do_mundo(
@@ -213,7 +213,7 @@ func _init() -> void:
 	antiga.erase("packNome")
 	SaveManager.salvar(antiga)
 	var migrada := SaveManager.carregar(3)
-	_confere(int(migrada["versao"]) == 8
+	_confere(int(migrada["versao"]) == 9
 		and str(migrada["packId"]) == "padrao",
 		"migração v7->v8: carreira antiga = pack padrão")
 	SaveManager.apagar(3)

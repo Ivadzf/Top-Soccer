@@ -64,7 +64,7 @@ func _confere_hub() -> void:
 	var tudo := " | ".join(rotulos)
 	_confere(tudo.contains("PRÓXIMO JOGO"), "hub: próximo jogo em destaque")
 	_confere(tudo.contains("Fecha esta semana"),
-		"hub: contagem regressiva da janela (semana 4)")
+		"hub: contagem regressiva da janela (semana 15, janela 12-15)")
 	_confere(tudo.contains("Desfalques"), "hub: lesão em aviso próprio")
 	_confere(tudo.contains("Forma"), "hub: forma recente no topo")
 	_confere(tudo.contains("Moral: Neutra"), "hub: selo Moral: Neutra")
@@ -205,7 +205,7 @@ func _process(_delta: float) -> bool:
 		elenco[9]["lesaoSemanas"] = 3
 		for j in elenco:
 			j["energia"] = 62
-		_main.carreira["semana"] = 4
+		_main.carreira["semana"] = 15
 		_main.carreira["propostasRecebidas"] = [{}, {}, {}]
 		_main.carreira["noticias"] = []
 		_main.carreira["eventosSemana"] = []
@@ -248,6 +248,12 @@ func _process(_delta: float) -> bool:
 		var viewport_pre := root.get_visible_rect().size
 		for texto_botao in ["Jogar", "Pular", "Ajustar escalação"]:
 			var b_pre := _botao_com_texto(texto_botao)
+			if texto_botao == "Jogar" and b_pre != null and b_pre.text != "Jogar":
+				var botoes_pre: Array = []
+				_coletar_botoes(_main, botoes_pre)
+				for bb in botoes_pre:
+					if (bb as Button).text == "Jogar":
+						b_pre = bb
 			_confere(b_pre != null and
 				b_pre.get_global_rect().position.y < 140.0 and
 				b_pre.get_global_rect().end.y <= viewport_pre.y and
@@ -255,6 +261,11 @@ func _process(_delta: float) -> bool:
 				"pré-jogo: botão " + texto_botao +
 				" fixo no topo, visível sem rolar")
 		_screenshot("/tmp/pre_jogo.png")
+		# joga a semana do próximo jogo do usuário (pode ser copa/
+		# continental no calendário de 26 semanas)
+		var prox := Temporada.proxima_partida(_main.carreira)
+		if not prox.is_empty():
+			_main.carreira["semana"] = int(prox["rodada"])
 		Temporada.jogar_semana(_main.carreira)
 		_main.mostrar_pos_jogo()
 	if _quadros < 28:

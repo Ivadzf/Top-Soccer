@@ -6,7 +6,7 @@ extends RefCounted
 # aposentadorias e viradas (base das estatísticas globais e premiações
 # dos lotes seguintes). Portado do Kotlin (Carreira.kt).
 
-const VERSAO_SAVE := 8
+const VERSAO_SAVE := 9
 const TEMPORADA_INICIAL := 2026
 
 
@@ -70,10 +70,18 @@ static func criar(mundo: Dictionary, clube_id: String, slot: int,
 		"coeficientes": {},
 		"coeficientesPosAnterior": {},
 		"resumoBaseSemana": [],
+		"competicoes": [],
+		"totalSemanas": 0,
+		"calendarioResumo": {},
+		"classificacaoAnterior": {},
 	}
 	Vida.reparar(carreira)
 	Mercado.reparar(carreira)
 	Premios.reparar(carreira)
+	# Lote 8A: copa/continental/supercopa + calendário de 26 semanas
+	# (vagas continentais da 1ª temporada pelo coeficiente inicial
+	# = força do país, clubes pelo GER médio)
+	Competicoes.gerar_temporada(carreira, 1, "forca")
 	# Lote 6: 1 olheiro inicial, academia nível 1 com fornada,
 	# nível de treinamento pela força do clube
 	Estrutura.reparar(carreira)

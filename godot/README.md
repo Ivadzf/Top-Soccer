@@ -9,7 +9,7 @@ datapacks).
 No repositório `Ivadzf/Top-Soccer` este projeto mora na pasta `godot/`
 (o Kotlin fica na raiz por enquanto).
 
-## O que já tem (Lotes 1–7: gestão, mercado, vida do elenco, prêmios, olheiros/academia, datapacks)
+## O que já tem (Lotes 1–8A: gestão, mercado, vida do elenco, prêmios, olheiros/academia, datapacks, competições)
 
 - Tela inicial com **3 slots** de save (continuar/nova/apagar)
 - Nova carreira: país → clube (GER médio + orçamento)
@@ -161,15 +161,37 @@ No repositório `Ivadzf/Top-Soccer` este projeto mora na pasta `godot/`
   parcial sobrepõe a base, completo substitui; inválido é rejeitado
   com mensagens claras e não quebra o jogo. A carreira guarda o
   pack dela e saves de packs diferentes coexistem
+- **Competições (Lote 8A)**: calendário **multi-competição de 26
+  semanas** (14 de liga + 3 de copa + 8 de continental + 1 de
+  supercopa, intercaladas; nenhum clube joga 2x na mesma semana;
+  ligas menores espalham as rodadas pelas semanas de liga).
+  **Copa nacional** mata-mata jogo único com pênaltis em todo país
+  (2 clubes = final direta, 8 = quartas/semifinais/final).
+  **Continental por continente** (Oceania entra na Ásia) com
+  **vagas pelo coeficiente do país** e clubes classificados pela
+  tabela da temporada anterior: Europa 16 (4 grupos de 4 →
+  quartas/semifinais ida e volta com agregado → final), América do
+  Sul 12 (grupos de 3 → quartas jogo único → semifinais ida/volta
+  → final), Ásia e Oceania/África/América do Norte 8 (mata-mata
+  ida/volta → final). **Supercopa** na última semana: campeão da
+  liga × campeão da copa da mesma temporada (vice da liga se for o
+  mesmo clube). Prêmio em dinheiro p/ campeão/vice, troféus na
+  sala de troféus, notícia e bônus de coeficiente pela campanha
+  continental; tabela/artilharia da liga só contam a liga, stats e
+  prêmios contam todas as competições. Janela de mercado do meio
+  da temporada agora nas semanas 12–15. Divisões D2–D4, estaduais
+  e seleções ficam p/ o **Lote 8B** (base enxuta não sustenta)
 - Save JSON em `user://saves/` com escrita segura (`.tmp` → `.bak` →
   definitivo, fallback p/ backup) e registro de eventos desde o dia 1;
-  formato v8 (saves v1–v7 migram na leitura: escalação padrão dos
+  formato v9 (saves v1–v8 migram na leitura: escalação padrão dos
   melhores, treinos vazios, multa calculada, empréstimos vazios,
   energia cheia, sem lesão/suspensão, tática padrão, notas/MVP
   zerados, coeficientes iniciais = força do país, histórico de
   campeões reconstruído dos eventos, temporada já encerrada fecha
   os prêmios na migração, 1 olheiro inicial, academia nível 1 vazia
-  com fornada liberada e nível de treinamento pela força do clube, carreira antiga = pack padrão)
+  com fornada liberada e nível de treinamento pela força do clube, carreira antiga = pack padrão;
+  v8 em curso entra já em copa/continental/supercopa nas semanas
+  restantes com a tabela intacta, temporada encerrada só na virada)
 
 ## Estrutura
 
@@ -186,6 +208,7 @@ scripts/
   estado/mercado.gd       janela, negociação/multa, empréstimos, IA, histórico
   estado/vida.gd          energia, lesões, cartões, eventos, tática (4.5)
   estado/premios.gd       nota/MVP, seleção, prêmios, histórico, coeficientes, troféus (5)
+  estado/competicoes.gd   calendário multi, copa/continental/supercopa, vagas, chaveamento (8A)
   estado/estrutura.gd     olheiros/missões/relatórios, academia/fornada, nível de treinamento (6)
   estado/temporada.gd     calendário, simulação, tabela, virada
   estado/save_manager.gd  slots JSON com escrita segura
@@ -200,6 +223,7 @@ tests/teste_lote45.gd     vida do elenco: energia/lesão/cartão/eventos/migraç
 tests/teste_lote5.gd      prêmios: nota/MVP/seleção/histórico/coeficientes/migração v5→v6
 tests/teste_lote6.gd      olheiros/academia/treinamento/negociação com chances/migração v6→v7
 tests/teste_lote7.gd      datapacks: parcial/completo/inválido/coexistência/round-trip/editor/migração v7→v8
+tests/teste_lote8.gd      competições: calendário 26 sem/copa/continental/supercopa/vagas/ida-volta/migração v8→v9
 tests/teste_datapacks_layout.gd layout escolha/lista/editor de datapacks (+screenshots)
 tests/teste_base_layout.gd layout olheiros/academia/treinamento/propostas/negociar (+screenshots)
 tests/teste_hub_layout.gd layout hub (grade/arrasto/menu)/pré-jogo/pós-jogo (+screenshots)
@@ -264,14 +288,21 @@ jogador são opcionais, exceto onde indicado:
   GL, LD, LE, ZG, VL, MO, PE, PD ou AT; `idade` 14–50; `ger` 30–99;
   `potencial` ≥ GER e ≤ 99; `atributos` opcional
   (`VEL/PASS/CHUT/DESA/FOL`), senão deriva do GER e da posição.
-- **Importar**: na tela de datapacks, por arquivo colocado em
-  `Documentos/TopSoccer/datapacks` no celular (gerenciador de
-  arquivos, sem root) ou na pasta do app mostrada na tela, ou
-  colando o texto JSON. Aceita `.json` (formato acima) e `.zip` da
-  comunidade WSC (conversão cosmética de nomes/logos, ver acima);
-  logos extraídos ficam em `user://datapacks/logos/<pack>/` e somem
-  ao excluir o pack. **Exportar** grava o `.json` em
-  `user://datapacks/exportados/` e mostra o caminho.
+- **Importar**: na tela de datapacks, pelo seletor de arquivos do
+  celular (SAF, qualquer pasta), por arquivo colocado em
+  `Documentos/TopSoccer/datapacks` ou na pasta do app mostrada na
+  tela, ou colando o texto JSON. Aceita `.json` (formato acima) e
+  `.zip` da comunidade WSC (conversão cosmética de nomes/logos, ver
+  acima). O seletor Android pode entregar o arquivo sem nome nem
+  extensão (URI opaca de Downloads/WhatsApp): o jogo fareja o
+  conteúdo (assinatura ZIP ou JSON) em vez de rejeitar pela
+  extensão. O ZIP da comunidade tolera pasta raiz, CSV em subpasta,
+  separador `;`/tab e cabeçalho (Excel), BOM, UTF-16, latin1, zip
+  dentro de zip e settings com caixa/separador diferente; erro de
+  importação sempre diz o motivo específico. Logos extraídos ficam
+  em `user://datapacks/logos/<pack>/` e somem ao excluir o pack.
+  **Exportar** grava o `.json` em `user://datapacks/exportados/` e
+  mostra o caminho.
 - Pack inválido (JSON quebrado, posição errada, cor fora do formato,
   liga com 1 clube no modo completo…) é rejeitado com a lista de
   erros e não entra no jogo.

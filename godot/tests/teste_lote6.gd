@@ -26,7 +26,7 @@ func _nova(seed_texto: String) -> Dictionary:
 
 func _init() -> void:
 	var c := _nova("teste-lote6")
-	_confere(int(c["versao"]) == 8, "save novo é v7")
+	_confere(int(c["versao"]) == 9, "save novo é v9")
 	_confere(c["olheiros"].size() == 1, "carreira nova com 1 olheiro inicial")
 	_confere(int(c["academia"]["nivel"]) == 1, "academia começa nível 1")
 	_confere(c["academia"]["promessas"].size() >= 2,
@@ -297,7 +297,7 @@ func _init() -> void:
 	var normalizada: Dictionary = JSON.parse_string(JSON.stringify(v6))
 	SaveManager._normalizar(normalizada)
 	SaveManager._migrar_se_preciso(normalizada)
-	_confere(int(normalizada["versao"]) == 8, "migração sobe p/ v7")
+	_confere(int(normalizada["versao"]) == 9, "migração sobe p/ v9")
 	_confere(normalizada["olheiros"].size() == 1,
 		"migração dá 1 olheiro inicial")
 	_confere(int(normalizada["academia"]["nivel"]) == 1 and
@@ -315,7 +315,7 @@ func _init() -> void:
 	})
 	SaveManager.salvar(c_save)
 	var relida := SaveManager.carregar(1)
-	_confere(not relida.is_empty() and int(relida["versao"]) == 8 and
+	_confere(not relida.is_empty() and int(relida["versao"]) == 9 and
 		relida["olheiros"].size() == 1 and
 		str(relida["olheiros"][0]["missao"].get("posicao", "")) == "ZG" and
 		relida["academia"]["promessas"].size() ==

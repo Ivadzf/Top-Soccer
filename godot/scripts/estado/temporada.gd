@@ -1,12 +1,16 @@
 class_name Temporada
 extends RefCounted
 
-# Motor da temporada (Lote 2 + vida do elenco do Lote 4.5) — lógica
-# pura, portada do Kotlin.
+# Motor da temporada (Lote 2 + vida do elenco do Lote 4.5 +
+# calendário multi-competição do Lote 8A) — lógica pura, portada do
+# Kotlin.
 #
 # Cada país é uma liga (2–8 clubes), turno e returno round-robin duplo
-# (ímpar = folga). A semana é global: "Jogar rodada" simula todas as
-# ligas. Placar por força dos titulares + mando, Poisson com RNG semeado
+# (ímpar = folga). A semana é global e partida["rodada"] é a semana
+# global (rodadaLiga guarda a rodada da liga): "Jogar rodada" simula
+# TODAS as partidas da semana, de qualquer competição (liga, copa,
+# continental, supercopa — ver competicoes.gd). Placar por força dos
+# titulares + mando, Poisson com RNG semeado
 # pela carreira (reprodutível). Gols/assistências em jogadores reais e
 # tudo vira evento. Para a partida visual 2D, jogar_semana pode capturar
 # os gols da partida do clube do jogador com minuto sorteado à parte
@@ -38,7 +42,24 @@ static func gerar_calendario(mundo: Dictionary) -> Array:
 			clubes.append(str(c["id"]))
 		if clubes.size() < 2:
 			continue
-		partidas.append_array(calendario_liga(str(pais["id"]), clubes))
+		for partida in calendario_liga(str(pais["id"]), clubes):
+			partida["id"] = "liga-" + str(pais["id"]) + ":r" + \
+				str(partida["rodada"]) + ":" + str(partida["mandanteId"]) + \
+				"x" + str(partida["visitanteId"])
+			partida["competicaoId"] = "liga-" + str(pais["id"])
+			partida["competicaoNome"] = "Liga — " + str(pais["nome"])
+			partida["tipo"] = "liga"
+			partida["fase"] = "Liga"
+			partida["rodadaLiga"] = int(partida["rodada"])
+			partida["grupo"] = ""
+			partida["confrontoId"] = ""
+			partida["perna"] = 0
+			partida["vencedorId"] = ""
+			partida["penaltisMandante"] = -1
+			partida["penaltisVisitante"] = -1
+			partida["agregadoMandante"] = -1
+			partida["agregadoVisitante"] = -1
+			partidas.append(partida)
 	return partidas
 
 
@@ -77,9 +98,14 @@ static func calendario_liga(liga_id: String, clube_ids: Array) -> Array:
 
 
 static func total_semanas(carreira: Dictionary) -> int:
-	var total := 0
+	# inclui fases futuras ainda sem partida gerada (mata-mata/
+	# supercopa) via totalSemanas/semanasFases das competições
+	var total := int(carreira.get("totalSemanas", 0))
 	for p in carreira["partidas"]:
 		total = maxi(total, int(p["rodada"]))
+	for comp in carreira.get("competicoes", []):
+		for semana in comp.get("semanasFases", []):
+			total = maxi(total, int(semana))
 	return total
 
 
@@ -220,7 +246,10 @@ static func _simular_partida(carreira: Dictionary, partida: Dictionary) -> Dicti
 	var rng := GeradorMundo.Rng.new(
 		str(carreira["seedCarreira"]) + ":t" + str(carreira["temporada"]) +
 		":s" + str(partida["rodada"]) + ":" + str(partida["mandanteId"]) +
-		"x" + str(partida["visitanteId"]))
+		"x" + str(partida["visitanteId"]) +
+		(":" + str(partida.get("competicaoId", "")) + ":" +
+		str(partida.get("fase", "")) + ":" + str(partida.get("perna", 0))
+		if str(partida.get("tipo", "liga")) != "liga" else ""))
 	var tit_m := titulares(mundo, str(partida["mandanteId"]), carreira)
 	var tit_v := titulares(mundo, str(partida["visitanteId"]), carreira)
 	var diferenca: float = _forca_titulares(tit_m) - _forca_titulares(tit_v)
@@ -275,6 +304,9 @@ static func _simular_partida(carreira: Dictionary, partida: Dictionary) -> Dicti
 
 	Carreiras.adicionar_evento(carreira, "resultado_partida", {
 		"ligaId": str(partida["ligaId"]),
+		"competicaoId": str(partida.get("competicaoId", "")),
+		"tipo": str(partida.get("tipo", "liga")),
+		"fase": str(partida.get("fase", "")),
 		"rodada": str(partida["rodada"]),
 		"mandanteId": str(partida["mandanteId"]),
 		"visitanteId": str(partida["visitanteId"]),
@@ -317,6 +349,9 @@ static func _registrar_gols(carreira: Dictionary, partida: Dictionary, tit: Arra
 
 		Carreiras.adicionar_evento(carreira, "gol", {
 			"ligaId": str(partida["ligaId"]),
+			"competicaoId": str(partida.get("competicaoId", "")),
+			"tipo": str(partida.get("tipo", "liga")),
+			"fase": str(partida.get("fase", "")),
 			"rodada": str(partida["rodada"]),
 			"clubeId": str(autor["clubeId"]),
 			"jogadorId": str(autor["id"]),
@@ -382,7 +417,14 @@ static func jogar_semana(carreira: Dictionary) -> Dictionary:
 			carreira["ultimoPosJogo"] = {
 				"temporada": int(carreira["temporada"]),
 				"rodada": int(partida["rodada"]),
+				"rodadaLiga": int(partida.get("rodadaLiga", 0)),
 				"ligaId": str(partida["ligaId"]),
+				"competicaoId": str(partida.get("competicaoId", "")),
+				"competicaoNome": str(partida.get("competicaoNome", "")),
+				"tipo": str(partida.get("tipo", "liga")),
+				"fase": str(partida.get("fase", "")),
+				"grupo": str(partida.get("grupo", "")),
+				"perna": int(partida.get("perna", 0)),
 				"mandanteId": str(partida["mandanteId"]),
 				"visitanteId": str(partida["visitanteId"]),
 				"golsMandante": int(partida["golsMandante"]),
@@ -397,6 +439,20 @@ static func jogar_semana(carreira: Dictionary) -> Dictionary:
 				"mvp": (simulacao.get("mvp", {}) as Dictionary).duplicate(true),
 			}
 	resultado["partidas"] = da_semana
+	# mata-mata: pênaltis/agregado, próxima fase, campeões, supercopa
+	resultado["competicoes"] = Competicoes.processar_semana(carreira)
+	if not (resultado["detalhe_usuario"] as Dictionary).is_empty():
+		var partida_usuario: Dictionary = resultado["detalhe_usuario"]["partida"]
+		carreira["ultimoPosJogo"]["vencedorId"] = \
+			str(partida_usuario.get("vencedorId", ""))
+		carreira["ultimoPosJogo"]["penaltisMandante"] = \
+			int(partida_usuario.get("penaltisMandante", -1))
+		carreira["ultimoPosJogo"]["penaltisVisitante"] = \
+			int(partida_usuario.get("penaltisVisitante", -1))
+		carreira["ultimoPosJogo"]["agregadoMandante"] = \
+			int(partida_usuario.get("agregadoMandante", -1))
+		carreira["ultimoPosJogo"]["agregadoVisitante"] = \
+			int(partida_usuario.get("agregadoVisitante", -1))
 	resultado["treino"] = Gestao.processar_treino_semanal(carreira)
 	# olheiros concluem missões e promessas evoluem (Lote 6)
 	resultado["base"] = Estrutura.processar_semana(carreira)
@@ -424,6 +480,9 @@ static func tabela(carreira: Dictionary, liga_id: String) -> Array:
 		}
 		ordem.append(clube["id"])
 	for p in carreira["partidas"]:
+		# só liga entra na tabela (copa/continental não contaminam)
+		if str(p.get("tipo", "liga")) != "liga":
+			continue
 		if p["ligaId"] != liga_id or int(p["golsMandante"]) < 0:
 			continue
 		if not linhas.has(p["mandanteId"]) or not linhas.has(p["visitanteId"]):
@@ -478,20 +537,50 @@ static func posicao_na_liga(carreira: Dictionary, clube_id: String) -> int:
 	return 0
 
 
-## Jogadores da liga com stats: [{jogador, stats}] ordenados p/ artilharia.
+## Artilharia DA LIGA: gols/assistências só de partidas de liga
+## (eventos "gol" da temporada; copa/continental não contaminam o
+## ranking). jogos/cartões/nota/MVP do stats são da temporada
+## inteira (todas as competições), como nos prêmios.
 static func artilharia(carreira: Dictionary, liga_id: String) -> Array:
 	var clubes_liga: Dictionary = {}
 	for c in GeradorMundo.clubes_do_pais(carreira["mundo"], liga_id):
 		clubes_liga[c["id"]] = true
+	var contagem: Dictionary = {}
+	for evento in carreira.get("eventos", []):
+		if str(evento.get("tipo", "")) != "gol" or \
+				int(evento.get("temporada", 0)) != int(carreira["temporada"]):
+			continue
+		var dados: Dictionary = evento.get("dados", {})
+		# evento antigo sem tipo = liga (save pré-Lote 8)
+		if str(dados.get("tipo", "liga")) != "liga" or \
+				str(dados.get("ligaId", "")) != liga_id:
+			continue
+		var autor := str(dados.get("jogadorId", ""))
+		if autor != "":
+			if not contagem.has(autor):
+				contagem[autor] = {"gols": 0, "assistencias": 0}
+			contagem[autor]["gols"] = int(contagem[autor]["gols"]) + 1
+		var assistente := str(dados.get("assistenteId", ""))
+		if assistente != "":
+			if not contagem.has(assistente):
+				contagem[assistente] = {"gols": 0, "assistencias": 0}
+			contagem[assistente]["assistencias"] = \
+				int(contagem[assistente]["assistencias"]) + 1
 	var lista: Array = []
 	for j in carreira["mundo"]["jogadores"]:
-		if not clubes_liga.has(j["clubeId"]):
+		# quem marcou na liga entra mesmo se foi transferido depois
+		if not clubes_liga.has(j["clubeId"]) and not contagem.has(j["id"]):
 			continue
-		var st: Dictionary = carreira["stats"].get(j["id"],
+		var feitos: Dictionary = contagem.get(j["id"],
+			{"gols": 0, "assistencias": 0})
+		if int(feitos["gols"]) <= 0 and int(feitos["assistencias"]) <= 0:
+			continue
+		var st: Dictionary = (carreira["stats"].get(j["id"],
 			{"jogos": 0, "gols": 0, "assistencias": 0,
-			"amarelos": 0, "vermelhos": 0})
-		if int(st["gols"]) > 0 or int(st["assistencias"]) > 0:
-			lista.append({"jogador": j, "stats": st})
+			"amarelos": 0, "vermelhos": 0}) as Dictionary).duplicate()
+		st["gols"] = int(feitos["gols"])
+		st["assistencias"] = int(feitos["assistencias"])
+		lista.append({"jogador": j, "stats": st})
 	lista.sort_custom(func(x: Dictionary, y: Dictionary) -> bool:
 		if int(x["stats"]["gols"]) != int(y["stats"]["gols"]):
 			return int(x["stats"]["gols"]) > int(y["stats"]["gols"])
@@ -504,13 +593,13 @@ static func artilharia(carreira: Dictionary, liga_id: String) -> Array:
 static func ultimos_resultados_liga(carreira: Dictionary, liga_id: String) -> Array:
 	var ultima := 0
 	for p in carreira["partidas"]:
-		if p["ligaId"] == liga_id and int(p["golsMandante"]) >= 0:
+		if str(p.get("tipo", "liga")) == "liga" and p["ligaId"] == liga_id and int(p["golsMandante"]) >= 0:
 			ultima = maxi(ultima, int(p["rodada"]))
 	if ultima == 0:
 		return []
 	var lista: Array = []
 	for p in carreira["partidas"]:
-		if p["ligaId"] == liga_id and int(p["rodada"]) == ultima and int(p["golsMandante"]) >= 0:
+		if str(p.get("tipo", "liga")) == "liga" and p["ligaId"] == liga_id and int(p["rodada"]) == ultima and int(p["golsMandante"]) >= 0:
 			lista.append(p)
 	return lista
 
@@ -553,9 +642,29 @@ static func resumo_fim(carreira: Dictionary) -> Dictionary:
 		total = GeradorMundo.clubes_do_pais(carreira["mundo"], str(clube["paisId"])).size()
 		campeao_id = str(carreira["campeoes"].get(clube["paisId"], ""))
 	var posicao := posicao_na_liga(carreira, str(carreira["clubeId"]))
+	var campeao_copa := ""
+	var campeao_supercopa := ""
+	var campeao_continental := ""
+	if not clube.is_empty():
+		var copa := Competicoes.competicao_por_id(carreira,
+			"copa-" + str(clube["paisId"]))
+		campeao_copa = str(copa.get("campeaoId", ""))
+		var supercopa := Competicoes.competicao_por_id(carreira,
+			"supercopa-" + str(clube["paisId"]))
+		campeao_supercopa = str(supercopa.get("campeaoId", ""))
+		var pais := GeradorMundo.pais_do_mundo(carreira["mundo"],
+			str(clube["paisId"]))
+		var continental := Competicoes.competicao_por_id(carreira,
+			"continental-" + Competicoes.slug(
+				Competicoes.continente_competicao(
+					str(pais.get("continente", "")))))
+		campeao_continental = str(continental.get("campeaoId", ""))
 	return {
 		"temporada": int(carreira["temporada"]),
 		"campeaoLigaId": campeao_id,
+		"campeaoCopaId": campeao_copa,
+		"campeaoSupercopaId": campeao_supercopa,
+		"campeaoContinentalId": campeao_continental,
 		"posicaoJogador": posicao,
 		"totalClubesLiga": total,
 		"premio": premio_por_posicao(posicao, total),
@@ -569,6 +678,9 @@ static func iniciar_nova_temporada(carreira: Dictionary) -> int:
 		push_error("Temporada ainda não encerrou")
 		return 0
 	var mundo: Dictionary = carreira["mundo"]
+	# vagas continentais da próxima temporada saem desta tabela
+	carreira["classificacaoAnterior"] = \
+		Competicoes.capturar_classificacao(carreira)
 
 	var premio_jogador := 0
 	for pais in mundo["paises"]:
@@ -633,6 +745,9 @@ static func iniciar_nova_temporada(carreira: Dictionary) -> int:
 	# férias: energia cheia, lesão/suspensão/cartões zerados (Lote 4.5)
 	Vida.resetar_virada(carreira)
 	carreira["partidas"] = gerar_calendario(mundo)
+	# copa/continental/supercopa da temporada nova (vagas pelo
+	# coeficiente atualizado + classificação que acabou de capturar)
+	Competicoes.gerar_temporada(carreira, 1, "anterior")
 	carreira["temporadaEncerrada"] = false
 	Gestao.reparar(carreira)
 	Carreiras.adicionar_evento(carreira, "virada_temporada", {

@@ -43,10 +43,21 @@ static func slug(texto: String) -> String:
 static func meta(pack: Dictionary, origem: String) -> Dictionary:
 	var clubes := 0
 	var jogadores := 0
-	for pais in pack.get("paises", []):
-		for clube in pais.get("clubes", []):
-			clubes += 1
-			jogadores += (clube.get("jogadores", []) as Array).size()
+	# pack cosmético de ZIP guarda os nomes renomeados fora dos
+	# clubes (nomesJogadores); conta p/ a lista não mostrar 0
+	if typeof(pack.get("nomesJogadores")) == TYPE_ARRAY:
+		jogadores += (pack["nomesJogadores"] as Array).size()
+	if typeof(pack.get("paises")) == TYPE_ARRAY:
+		for pais in pack["paises"]:
+			if typeof(pais) != TYPE_DICTIONARY \
+					or typeof(pais.get("clubes")) != TYPE_ARRAY:
+				continue
+			for clube in pais["clubes"]:
+				if typeof(clube) != TYPE_DICTIONARY:
+					continue
+				clubes += 1
+				if typeof(clube.get("jogadores")) == TYPE_ARRAY:
+					jogadores += (clube["jogadores"] as Array).size()
 	return {
 		"id": str(pack.get("id", "")), "nome": str(pack.get("nome", "")),
 		"autor": str(pack.get("autor", "")), "versao": str(pack.get("versao", "1.0")),
@@ -164,6 +175,17 @@ static func _cor_valida(cor: String) -> bool:
 	return true
 
 
+## Resultado da validação com a lista de erros limitada: pack
+## muito quebrado gera centenas de erros repetidos e a mensagem
+## na tela viraria um paredão — mostra os primeiros e resume.
+static func _resultado_validacao(erros: Array, avisos: Array) -> Dictionary:
+	if erros.size() > 12:
+		var total := erros.size()
+		erros = erros.slice(0, 12)
+		erros.append("… e mais %d erro(s) do mesmo tipo." % (total - 12))
+	return {"ok": erros.is_empty(), "erros": erros, "avisos": avisos}
+
+
 ## {ok, erros, avisos} — mensagens em PT-BR p/ mostrar na tela.
 static func validar(pack: Variant) -> Dictionary:
 	var erros: Array = []
@@ -178,13 +200,13 @@ static func validar(pack: Variant) -> Dictionary:
 		erros.append("Datapack de uma versão mais nova do jogo.")
 	if str(p.get("nome", "")).strip_edges() == "":
 		erros.append("Falta o nome do datapack.")
-	var modo := str(p.get("modo", "parcial"))
+	var modo := str(p.get("modo", "parcial")).strip_edges().to_lower()
 	if modo not in ["parcial", "completo"]:
 		erros.append("Modo deve ser \"parcial\" ou \"completo\".")
 	var paises: Variant = p.get("paises", [])
 	if typeof(paises) != TYPE_ARRAY:
 		erros.append("\"paises\" deve ser uma lista.")
-		return {"ok": false, "erros": erros, "avisos": avisos}
+		return _resultado_validacao(erros, avisos)
 	if modo == "completo" and paises.is_empty():
 		erros.append("Pack completo precisa de pelo menos 1 país.")
 	if modo == "parcial" and paises.is_empty():
@@ -258,7 +280,7 @@ static func validar(pack: Variant) -> Dictionary:
 				if j.has("potencial") and (int(j["potencial"]) < int(j.get("ger", 30))
 						or int(j["potencial"]) > 99):
 					erros.append(rotulo + ": potencial deve ser >= GER e <= 99.")
-	return {"ok": erros.is_empty(), "erros": erros, "avisos": avisos}
+	return _resultado_validacao(erros, avisos)
 
 
 # ---------- Geração do mundo a partir do pack ----------
@@ -432,12 +454,14 @@ static func _mundo_das_defs(defs: Array, seed_texto: String) -> Dictionary:
 ## da base e logos por clube. Só renomeia/troca imagem — atributos,
 ## posições e estrutura continuam os gerados.
 static func _aplicar_cosmetico(mundo: Dictionary, pack: Dictionary) -> Dictionary:
-	var nomes: Array = pack.get("nomesJogadores", [])
+	var nomes: Array = pack.get("nomesJogadores", []) \
+		if typeof(pack.get("nomesJogadores")) == TYPE_ARRAY else []
 	for i in mini(nomes.size(), mundo["jogadores"].size()):
 		var nome := str(nomes[i]).strip_edges()
 		if nome != "":
 			mundo["jogadores"][i]["nome"] = nome
-	var logos: Dictionary = pack.get("logos", {})
+	var logos: Dictionary = pack.get("logos", {}) \
+		if typeof(pack.get("logos")) == TYPE_DICTIONARY else {}
 	for clube in mundo["clubes"]:
 		if logos.has(str(clube["id"])):
 			clube["logo"] = str(logos[str(clube["id"])])
@@ -498,10 +522,13 @@ static func _ler_pack_arquivo(caminho: String) -> Dictionary:
 		return {}
 	var texto := arquivo.get_as_text()
 	arquivo.close()
-	var parsed: Variant = JSON.parse_string(texto)
-	if typeof(parsed) != TYPE_DICTIONARY:
-		return {"_erro": "JSON inválido."}
-	return parsed
+	var json := JSON.new()
+	if json.parse(texto.trim_prefix("\ufeff")) != OK:
+		return {"_erro": "JSON quebrado na linha %d: %s"
+			% [json.get_error_line() + 1, json.get_error_message()]}
+	if typeof(json.data) != TYPE_DICTIONARY:
+		return {"_erro": "O arquivo não é um datapack (JSON sem objeto)."}
+	return json.data
 
 
 static func _ids_ocupados() -> Dictionary:
@@ -512,8 +539,8 @@ static func _ids_ocupados() -> Dictionary:
 	var dir := DirAccess.open(PASTA)
 	if dir != null:
 		for arquivo in dir.get_files():
-			if arquivo.ends_with(".json"):
-				ocupados[arquivo.trim_suffix(".json")] = true
+			if arquivo.to_lower().ends_with(".json"):
+				ocupados[arquivo.get_basename()] = true
 	return ocupados
 
 
@@ -542,10 +569,10 @@ static func listar() -> Array:
 		var arquivos := dir.get_files()
 		arquivos.sort()
 		for arquivo in arquivos:
-			if not arquivo.ends_with(".json"):
+			if not arquivo.to_lower().ends_with(".json"):
 				continue
 			var pack := _ler_pack_arquivo(PASTA + "/" + arquivo)
-			var id := arquivo.trim_suffix(".json")
+			var id := arquivo.get_basename()
 			if pack.has("_erro"):
 				lista.append({"id": id, "nome": arquivo, "autor": "",
 					"versao": "", "descricao": "", "modo": "", "origem": "usuario",
@@ -584,10 +611,24 @@ static func salvar(pack: Dictionary, sobrescrever: bool = false) -> Dictionary:
 	var copia := pack.duplicate(true)
 	copia["formato"] = FORMATO
 	copia["versaoFormato"] = VERSAO_FORMATO
-	if str(copia.get("id", "")) == "" or str(copia["id"]) == ID_PADRAO:
-		copia["id"] = _id_unico(str(copia.get("nome", "meu-datapack")))
-	elif not sobrescrever and FileAccess.file_exists(_caminho(str(copia["id"]))):
-		copia["id"] = _id_unico(str(copia["id"]))
+	# nome/id vindos de arquivo estranho (SAF sem nome, JSON com
+	# id "Meu Pack!" ou "../x") nunca podem gerar pack inválido
+	# nem caminho fora da pasta: nome vazio deriva do id, id vira
+	# slug (só a-z, 0-9 e "-")
+	copia["nome"] = str(copia.get("nome", "")).strip_edges()
+	if str(copia["nome"]) == "":
+		var do_id := str(copia.get("id", "")).replace("-", " ") \
+			.replace("_", " ").strip_edges()
+		copia["nome"] = do_id if do_id != "" else "Meu datapack"
+	if copia.has("modo"):
+		copia["modo"] = str(copia["modo"]).strip_edges().to_lower()
+	var id_slug := slug(str(copia.get("id", "")))
+	if id_slug == "" or id_slug == ID_PADRAO:
+		copia["id"] = _id_unico(str(copia["nome"]))
+	elif not sobrescrever and FileAccess.file_exists(_caminho(id_slug)):
+		copia["id"] = _id_unico(id_slug)
+	else:
+		copia["id"] = id_slug
 	var v := validar(copia)
 	if not bool(v["ok"]):
 		return {"ok": false, "id": "", "erro": "; ".join(v["erros"])}
@@ -698,10 +739,23 @@ static func exportar(id: String) -> Dictionary:
 
 
 static func importar_texto(texto: String) -> Dictionary:
-	var parsed: Variant = JSON.parse_string(texto)
-	if typeof(parsed) != TYPE_DICTIONARY:
-		return {"ok": false, "id": "", "erro": "Texto não é um JSON de datapack."}
-	var pack: Dictionary = parsed
+	# BOM colado de editor/arquivo Windows quebra o parse; fora ele
+	var limpo := texto.strip_edges().trim_prefix("\ufeff").strip_edges()
+	if limpo == "":
+		return {"ok": false, "id": "", "nome": "",
+			"erro": "Nada p/ importar: o texto está vazio."}
+	var json := JSON.new()
+	if json.parse(limpo) != OK:
+		return {"ok": false, "id": "", "nome": "",
+			"erro": "JSON quebrado na linha %d: %s"
+				% [json.get_error_line() + 1, json.get_error_message()]}
+	if typeof(json.data) != TYPE_DICTIONARY:
+		return {"ok": false, "id": "", "nome": "",
+			"erro": "O texto é JSON, mas não um datapack (falta o objeto {…})."}
+	var pack: Dictionary = json.data
+	if str(pack.get("nome", "")).strip_edges() == "" \
+			and str(pack.get("id", "")).strip_edges() != "":
+		pack["nome"] = str(pack["id"]).replace("-", " ").replace("_", " ")
 	var v := validar(pack)
 	if not bool(v["ok"]):
 		return {"ok": false, "id": "", "erro": "; ".join(v["erros"])}
@@ -734,7 +788,7 @@ static func importar_arquivos() -> Array:
 				rz["arquivo"] = arquivo
 				resultados.append(rz)
 				continue
-			if not arquivo.ends_with(".json"):
+			if not arquivo.to_lower().ends_with(".json"):
 				continue
 			var f := FileAccess.open(pasta + "/" + arquivo, FileAccess.READ)
 			if f == null:
@@ -747,50 +801,167 @@ static func importar_arquivos() -> Array:
 	return resultados
 
 
+## Nome de exibição derivado do caminho/URI escolhido. No SAF do
+## Android (Godot 4.6+) o seletor devolve uma URI content://, não
+## um caminho: vindo do armazenamento ela traz o nome codificado
+## (…/document/primary%3ADownload%2FBRAZIL_2014.zip), mas vindo
+## de Downloads/WhatsApp ela é opaca, sem nome nem extensão
+## (…/document/msf%3A123456). Extrai o que der; o resto do
+## pipeline não pode depender desse nome.
+static func _nome_exibicao(caminho: String) -> String:
+	var decodificado := caminho.uri_decode().replace("\\", "/")
+	# fragmento/query da URI não fazem parte do nome
+	for corte in ["#", "?"]:
+		var pos := decodificado.find(corte)
+		if pos >= 0:
+			decodificado = decodificado.substr(0, pos)
+	var nome := decodificado.get_file()
+	# "msf:123456" / "primary:Download" sem arquivo no fim: o que
+	# sobra depois do último ":" é id opaco ou pasta, não nome
+	if nome.contains(":"):
+		nome = nome.substr(nome.rfind(":") + 1)
+	return nome.strip_edges()
+
+
+## Nome aproveitável p/ batizar o pack? Id opaco do SAF (só
+## dígitos), nome só de símbolos ou vazio não servem.
+static func _nome_aproveitavel(nome: String) -> bool:
+	var base := nome.get_basename()
+	if base.strip_edges() == "":
+		return false
+	var tem_letra := false
+	var so_digitos := true
+	for i in base.length():
+		var codigo := base.unicode_at(i)
+		if (codigo >= 65 and codigo <= 90) or (codigo >= 97 and codigo <= 122) \
+				or (codigo > 127 and not (codigo >= 0x2000
+					and codigo <= 0x2BFF)):
+			# >127 cobre acento/CJK; 2000–2BFF é pontuação/símbolo
+			# (⚽ etc.), que sozinho não batiza pack
+			tem_letra = true
+		if codigo < 48 or codigo > 57:
+			so_digitos = false
+	if tem_letra:
+		return true
+	# "2014.zip" é nome de verdade; "1566307961577" é id/cópia do SAF
+	return so_digitos and base.length() <= 12 \
+		and nome.get_extension().to_lower() in ["zip", "json"]
+
+
+## Nome seguro p/ a cópia temporária na pasta do app: sem
+## caracteres que o sistema de arquivos rejeita, sem passar do
+## limite de nome (255 bytes no Android) e com a extensão certa
+## do conteúdo farejado, não a do nome que veio do seletor.
+static func _nome_copia(nome_exibicao: String, extensao: String) -> String:
+	var base := ""
+	if _nome_aproveitavel(nome_exibicao):
+		base = nome_exibicao.get_basename()
+	for proibido in ["<", ">", ":", "\"", "/", "\\", "|", "?", "*"]:
+		base = base.replace(proibido, " ")
+	base = base.strip_edges().left(80).strip_edges()
+	if base == "":
+		base = "datapack-importado"
+	return base + "." + extensao
+
+## Caminho livre na pasta de importação p/ cópia temporária:
+## nunca sobrescreve (nem apaga depois) um arquivo que o usuário
+## já tinha colocado lá com o mesmo nome.
+static func _caminho_copia_livre(nome_copia: String) -> String:
+	var candidato := PASTA_IMPORTAR + "/" + nome_copia
+	if not FileAccess.file_exists(candidato):
+		return candidato
+	var base := nome_copia.get_basename()
+	var ext := nome_copia.get_extension()
+	var n := 2
+	while FileAccess.file_exists(
+			PASTA_IMPORTAR + "/" + base + " (" + str(n) + ")." + ext):
+		n += 1
+	return PASTA_IMPORTAR + "/" + base + " (" + str(n) + ")." + ext
+
+## Lê o arquivo inteiro em blocos. Não usa get_length(): numa URI
+## content:// o tamanho pode vir 0/desconhecido mesmo com o
+## arquivo cheio, e get_buffer(0) rejeitaria um pack válido como
+## "vazio".
+static func _ler_bytes(origem: FileAccess) -> PackedByteArray:
+	var bytes := PackedByteArray()
+	while not origem.eof_reached():
+		var bloco := origem.get_buffer(1024 * 1024)
+		if bloco.is_empty():
+			break
+		bytes.append_array(bloco)
+	return bytes
+
+
+static func _eh_zip(bytes: PackedByteArray) -> bool:
+	# PK\x03\x04 (normal), PK\x05\x06 (vazio), PK\x07\x08 (dividido)
+	return bytes.size() >= 4 and bytes[0] == 0x50 and bytes[1] == 0x4B \
+		and bytes[2] in [0x03, 0x05, 0x07] and bytes[3] in [0x04, 0x06, 0x08]
+
+
 ## Importa um arquivo escolhido pelo seletor nativo (SAF no
 ## Android), de qualquer pasta (Downloads etc.), sem permissão
-## ampla de armazenamento. O Godot entrega o caminho do arquivo
-## escolhido; no Android esse caminho pode ser temporário (cópia
-## feita pelo sistema), então copiamos os bytes p/ a pasta do app
-## antes de importar e apagamos a cópia depois — assim o pipeline
-## é o mesmo do "Buscar arquivos" e não depende do arquivo
-## original continuar acessível. Se vier um content:// que o
-## FileAccess não consiga abrir, o erro é claro.
+## ampla de armazenamento. No Android o Godot entrega uma URI
+## content:// que o FileAccess lê direto, mas que pode não ter
+## nome nem extensão (Downloads/WhatsApp) — por isso NÃO
+## rejeitamos pela extensão: lemos os bytes primeiro e farejamos
+## o conteúdo (assinatura ZIP ou JSON). Copiamos p/ a pasta do
+## app antes de importar e apagamos a cópia depois, assim o
+## pipeline é o mesmo do "Buscar arquivos" e não depende do
+## arquivo original continuar acessível.
 static func importar_caminho(caminho: String) -> Dictionary:
-	var nome_arquivo := caminho.get_file().uri_decode() \
-		.replace("/", "_").replace("\\", "_")
-	var extensao := nome_arquivo.get_extension().to_lower()
-	if extensao not in ["zip", "json"]:
-		return {"ok": false, "id": "", "nome": "",
-			"erro": "Arquivo não é datapack: escolha um .zip da "
-				+ "comunidade ou um .json do Top Soccer."}
+	var nome_exibicao := _nome_exibicao(caminho)
+	var rotulo := nome_exibicao if _nome_aproveitavel(nome_exibicao) \
+		else "arquivo escolhido"
 	var origem := FileAccess.open(caminho, FileAccess.READ)
 	if origem == null:
-		return {"ok": false, "id": "", "nome": "",
-			"erro": "Não consegui ler o arquivo escolhido ("
-				+ nome_arquivo + "). Tente de novo pelo seletor, "
-				+ "ou copie o pack p/ a pasta Downloads e escolha "
-				+ "de lá."}
-	var bytes := origem.get_buffer(origem.get_length())
+		return {"ok": false, "id": "", "nome": "", "arquivo": nome_exibicao,
+			"erro": "Não consegui ler o " + rotulo + " (erro %d). "
+				% FileAccess.get_open_error()
+				+ "Tente de novo pelo seletor, ou copie o pack p/ a "
+				+ "pasta Downloads e escolha de lá."}
+	var bytes := _ler_bytes(origem)
 	origem.close()
 	if bytes.is_empty():
-		return {"ok": false, "id": "", "nome": "",
-			"erro": "Arquivo escolhido está vazio: " + nome_arquivo}
+		return {"ok": false, "id": "", "nome": "", "arquivo": nome_exibicao,
+			"erro": "O " + rotulo + " está vazio (0 bytes)."}
+	var extensao_original := nome_exibicao.get_extension().to_lower()
+	var tipo := ""
+	if _eh_zip(bytes):
+		tipo = "zip"
+	else:
+		var texto := _decodificar_texto(bytes.slice(0, 4096)) \
+			.strip_edges().trim_prefix("\ufeff").strip_edges()
+		if texto.begins_with("{"):
+			tipo = "json"
+	if tipo == "":
+		var detalhe := "não é um ZIP da comunidade nem um JSON do Top Soccer"
+		if extensao_original == "zip":
+			detalhe = "tem extensão .zip mas não é um ZIP válido " \
+				+ "(arquivo corrompido ou download incompleto)"
+		elif extensao_original == "json":
+			detalhe = "tem extensão .json mas o conteúdo não é JSON"
+		return {"ok": false, "id": "", "nome": "", "arquivo": nome_exibicao,
+			"erro": "O " + rotulo + " " + detalhe + ". Escolha um "
+				+ ".zip da comunidade ou um .json do Top Soccer."}
 	_garantir_pastas()
-	var copia := PASTA_IMPORTAR + "/" + nome_arquivo
+	var nome_copia := _nome_copia(nome_exibicao, tipo)
+	var copia := _caminho_copia_livre(nome_copia)
 	var destino := FileAccess.open(copia, FileAccess.WRITE)
 	if destino == null:
-		return {"ok": false, "id": "", "nome": "",
-			"erro": "Não consegui copiar o arquivo p/ a pasta do jogo."}
+		return {"ok": false, "id": "", "nome": "", "arquivo": nome_exibicao,
+			"erro": "Não consegui copiar o " + rotulo
+				+ " p/ a pasta do jogo (erro %d)."
+				% FileAccess.get_open_error()}
 	destino.store_buffer(bytes)
 	destino.close()
 	var r: Dictionary
-	if extensao == "zip":
+	if tipo == "zip":
 		r = importar_zip(copia)
 	else:
-		r = importar_texto(bytes.get_string_from_utf8())
+		r = importar_texto(_decodificar_texto(bytes))
 	DirAccess.remove_absolute(copia)
-	r["arquivo"] = nome_arquivo
+	r["arquivo"] = nome_exibicao if _nome_aproveitavel(nome_exibicao) \
+		else nome_copia
 	if not r.has("nome"):
 		r["nome"] = ""
 	return r
@@ -808,29 +979,101 @@ static func importar_caminho(caminho: String) -> Dictionary:
 # jogador gerado), e o logo club_logos/<id> vira o escudo do clube
 # correspondente. Força, posição, idade e estrutura não mudam.
 
-## "ID,Nome" por linha, tolerando aspas, vírgula dentro do nome
-## (com ou sem aspas), CRLF e linhas vazias. Ordenado por ID,
-## ID repetido mantém o primeiro, nome vazio é ignorado.
+## Decodifica texto de arquivo da comunidade sem perder acento:
+## UTF-8 (com ou sem BOM), UTF-16 do Excel ("Unicode") e
+## Latin-1/Windows-1252 de pack antigo — get_string_from_utf8()
+## sozinho troca o acento latin1 por "�".
+static func _decodificar_texto(bytes: PackedByteArray) -> String:
+	if bytes.size() >= 2 and ((bytes[0] == 0xFF and bytes[1] == 0xFE)
+			or (bytes[0] == 0xFE and bytes[1] == 0xFF)):
+		return bytes.get_string_from_utf16().trim_prefix("\ufeff")
+	if not _utf8_valido_amostra(bytes):
+		return bytes.get_string_from_ascii().trim_prefix("\ufeff")
+	var texto := bytes.get_string_from_utf8()
+	if texto.contains("�"):
+		# acento latin1 só depois da amostra: redecodifica tudo
+		# (o "�" legítimo num nome não existe na prática)
+		texto = bytes.get_string_from_ascii()
+	return texto.trim_prefix("\ufeff")
+
+
+## UTF-8 válido nos primeiros 8 KB? Evita tentar decodificar
+## latin1 como UTF-8 (e o monte de erro de parse no log).
+static func _utf8_valido_amostra(bytes: PackedByteArray) -> bool:
+	var limite := mini(bytes.size(), 8192)
+	var i := 0
+	while i < limite:
+		var b := bytes[i]
+		if b < 0x80:
+			i += 1
+			continue
+		var extras := 0
+		if b >= 0xC2 and b <= 0xDF:
+			extras = 1
+		elif b >= 0xE0 and b <= 0xEF:
+			extras = 2
+		elif b >= 0xF0 and b <= 0xF4:
+			extras = 3
+		else:
+			return false
+		if i + extras >= limite:
+			return true # sequência cortada na amostra: não condena
+		for j in range(1, extras + 1):
+			if bytes[i + j] < 0x80 or bytes[i + j] > 0xBF:
+				return false
+		i += extras + 1
+	return true
+
+
+## ID de linha de CSV: aceita aspas, espaços e o "20.0" que o
+## Excel gera. -1 se não for número (cabeçalho, linha estranha).
+static func _id_csv(texto: String) -> int:
+	var limpo := texto.strip_edges().trim_prefix("\ufeff").strip_edges()
+	if limpo.length() >= 2 and limpo.begins_with("\"") \
+			and limpo.ends_with("\""):
+		limpo = limpo.substr(1, limpo.length() - 2).strip_edges()
+	if limpo.is_valid_int():
+		return int(limpo)
+	if limpo.is_valid_float() and float(limpo) == floorf(float(limpo)):
+		return int(float(limpo))
+	return -1
+
+
+static func _sem_aspas(texto: String) -> String:
+	var limpo := texto.strip_edges()
+	if limpo.length() >= 2 and limpo.begins_with("\"") \
+			and limpo.ends_with("\""):
+		limpo = limpo.substr(1, limpo.length() - 2).replace("\"\"", "\"")
+	return limpo.strip_edges()
+
+
+## "ID,Nome" por linha, tolerando separador "," ";" ou tab (o
+## Excel em PT-BR salva com ";"), cabeçalho, aspas, separador
+## dentro do nome (com ou sem aspas), CRLF e linhas vazias.
+## Ordenado por ID, ID repetido mantém o primeiro, nome vazio é
+## ignorado. O separador é o primeiro candidato cujo lado
+## esquerdo é um ID — assim "10;Clube, Dez" e "10,Clube; Dez"
+## os dois parseiam certo.
 static func _parse_csv_id_nome(texto: String) -> Array:
 	var por_id := {}
 	for linha_bruta in texto.split("\n"):
 		var linha := linha_bruta.strip_edges()
 		if linha == "":
 			continue
-		var virgula := linha.find(",")
-		if virgula < 0:
-			continue
-		var id_texto := linha.substr(0, virgula).strip_edges()
-		if not id_texto.is_valid_int():
-			continue
-		var nome := linha.substr(virgula + 1).strip_edges()
-		if nome.length() >= 2 and nome.begins_with("\"") \
-				and nome.ends_with("\""):
-			nome = nome.substr(1, nome.length() - 2).replace("\"\"", "\"")
-		nome = nome.strip_edges()
-		var id := int(id_texto)
-		if nome != "" and not por_id.has(id):
-			por_id[id] = nome
+		var candidatos: Array = []
+		for separador in [",", ";", "\t"]:
+			var pos := linha.find(separador)
+			if pos >= 0:
+				candidatos.append(pos)
+		candidatos.sort()
+		for pos in candidatos:
+			var id := _id_csv(linha.substr(0, pos))
+			if id < 0:
+				continue
+			var nome := _sem_aspas(linha.substr(pos + 1))
+			if nome != "" and not por_id.has(id):
+				por_id[id] = nome
+			break
 	var ids := por_id.keys()
 	ids.sort()
 	var saida: Array = []
@@ -839,67 +1082,151 @@ static func _parse_csv_id_nome(texto: String) -> Array:
 	return saida
 
 
+## settings.csv "Chave,Valor": tolera separador , ; = ou tab,
+## chave com caixa/espaço diferente ("datapackauthor",
+## "Data Pack Author"), valor entre aspas, chaves extras e
+## qualquer ordem. Normaliza as chaves conhecidas p/ o nome
+## canônico e mantém as extras como vieram.
 static func _parse_settings(texto: String) -> Dictionary:
+	var canonicas := {
+		"datapackid": "DataPackID", "id": "DataPackID",
+		"templatename": "TemplateName", "template": "TemplateName",
+		"datapackauthor": "DataPackAuthor", "author": "DataPackAuthor",
+		"autor": "DataPackAuthor",
+		"datapacknotes": "DataPackNotes", "notes": "DataPackNotes",
+		"datapackname": "DataPackName", "name": "DataPackName",
+		"nome": "DataPackName", "title": "DataPackName",
+	}
 	var settings := {}
 	for linha_bruta in texto.split("\n"):
 		var linha := linha_bruta.strip_edges()
-		var virgula := linha.find(",")
-		if virgula < 0:
+		if linha == "":
 			continue
-		var chave := linha.substr(0, virgula).strip_edges()
-		var valor := linha.substr(virgula + 1).strip_edges()
-		if chave != "":
-			settings[chave] = valor
+		var pos := -1
+		for separador in [",", ";", "=", "\t"]:
+			var achou := linha.find(separador)
+			if achou >= 0 and (pos < 0 or achou < pos):
+				pos = achou
+		if pos < 0:
+			continue
+		var chave := linha.substr(0, pos).strip_edges() \
+			.trim_prefix("\ufeff").strip_edges()
+		var valor := _sem_aspas(linha.substr(pos + 1))
+		if chave == "":
+			continue
+		settings[chave] = valor
+		var normalizada := chave.to_lower().replace(" ", "") \
+			.replace("_", "").replace("-", "")
+		if canonicas.has(normalizada):
+			settings[canonicas[normalizada]] = valor
 	return settings
 
 
 ## Lê o ZIP sem salvar nada: {ok, erro, settings, clubes,
-## jogadores, logosPorId} — clubes/jogadores já ordenados por ID,
-## logosPorId mapeia o ID do CSV p/ o caminho da imagem no ZIP.
+## jogadores, logosPorId, zipsInternos} — clubes/jogadores já
+## ordenados por ID, logosPorId mapeia o ID do CSV p/ o caminho
+## da imagem no ZIP. Tolera pasta raiz, CSV em subpasta, caixa
+## diferente, barra invertida de zip feito no Windows, lixo
+## __MACOSX e nomes em PT (clubes.csv/jogadores.csv). Se houver
+## mais de um clubs.csv, vale o mais raso (o da raiz do pack).
 static func ler_zip_comunidade(caminho: String) -> Dictionary:
+	if not FileAccess.file_exists(caminho):
+		return {"ok": false,
+			"erro": "Arquivo não encontrado: " + caminho.get_file()}
 	var leitor := ZIPReader.new()
 	if leitor.open(caminho) != OK:
 		return {"ok": false,
 			"erro": "Arquivo ZIP corrompido ou ilegível: "
-				+ caminho.get_file()}
-	var entradas := leitor.get_files()
+				+ caminho.get_file()
+				+ " (download incompleto ou não é um ZIP)."}
+	var aliases := {
+		"clubs.csv": "clubs.csv", "clubes.csv": "clubs.csv",
+		"players.csv": "players.csv", "jogadores.csv": "players.csv",
+		"settings.csv": "settings.csv",
+		"configuracoes.csv": "settings.csv",
+	}
 	var por_base := {}
+	var profundidade := {}
 	var logos_por_id := {}
-	for entrada in entradas:
-		var base := entrada.get_file().to_lower()
-		if base in ["clubs.csv", "players.csv", "settings.csv"] \
-				and not por_base.has(base):
-			por_base[base] = entrada
-		var partes := entrada.to_lower().split("/")
-		if partes.size() >= 2 and partes[partes.size() - 2] == "club_logos":
-			var arquivo := entrada.get_file()
-			var stem := arquivo.get_basename()
-			var ext := arquivo.get_extension().to_lower()
-			if stem.is_valid_int() and ext in ["webp", "png"] \
-					and not logos_por_id.has(int(stem)):
-				logos_por_id[int(stem)] = entrada
+	var zips_internos: Array = []
+	var csvs_achados: Array = []
+	for entrada in leitor.get_files():
+		var normalizada := entrada.replace("\\", "/")
+		var partes := normalizada.split("/")
+		if "__MACOSX" in partes:
+			continue
+		var base := normalizada.get_file().to_lower()
+		if base.begins_with("._"):
+			continue
+		if base.ends_with(".zip"):
+			zips_internos.append(entrada)
+		if base.ends_with(".csv"):
+			csvs_achados.append(normalizada.get_file())
+		if aliases.has(base):
+			var canonico: String = aliases[base]
+			if not por_base.has(canonico) \
+					or partes.size() < int(profundidade[canonico]):
+				por_base[canonico] = entrada
+				profundidade[canonico] = partes.size()
+		if partes.size() >= 2:
+			var pasta := str(partes[partes.size() - 2]).to_lower()
+			if pasta in ["club_logos", "club logos", "logos", "escudos"]:
+				var arquivo := normalizada.get_file()
+				var ext := arquivo.get_extension().to_lower()
+				if ext in ["webp", "png", "jpg", "jpeg"]:
+					# "10.webp", "0010.webp" ou "logo_10.webp"
+					var digitos := ""
+					var grupos := 0
+					var atual := ""
+					for i in arquivo.get_basename().length():
+						var ch := arquivo.get_basename()[i]
+						if ch >= "0" and ch <= "9":
+							atual += ch
+						elif atual != "":
+							grupos += 1
+							digitos = atual
+							atual = ""
+					if atual != "":
+						grupos += 1
+						digitos = atual
+					if grupos == 1 and not logos_por_id.has(int(digitos)):
+						logos_por_id[int(digitos)] = entrada
 	if not por_base.has("clubs.csv"):
 		leitor.close()
-		return {"ok": false,
-			"erro": "ZIP sem clubs.csv — não parece um datapack "
-				+ "da comunidade: " + caminho.get_file()}
-	var clubes := _parse_csv_id_nome(
-		leitor.read_file(por_base["clubs.csv"]).get_string_from_utf8())
+		var detalhe := "não achei nenhum CSV dentro dele"
+		if not csvs_achados.is_empty():
+			detalhe = "achei " + ", ".join(csvs_achados.slice(0, 6)) \
+				+ ", mas nenhum clubs.csv"
+		return {"ok": false, "zipsInternos": zips_internos,
+			"erro": "ZIP sem clubs.csv (" + detalhe + ") — não parece "
+				+ "um datapack da comunidade: " + caminho.get_file()}
+	var texto_clubes := _decodificar_texto(
+		leitor.read_file(por_base["clubs.csv"]))
+	var clubes := _parse_csv_id_nome(texto_clubes)
 	var jogadores: Array = []
 	if por_base.has("players.csv"):
-		jogadores = _parse_csv_id_nome(
-			leitor.read_file(por_base["players.csv"]).get_string_from_utf8())
+		jogadores = _parse_csv_id_nome(_decodificar_texto(
+			leitor.read_file(por_base["players.csv"])))
 	var settings := {}
 	if por_base.has("settings.csv"):
-		settings = _parse_settings(
-			leitor.read_file(por_base["settings.csv"]).get_string_from_utf8())
+		settings = _parse_settings(_decodificar_texto(
+			leitor.read_file(por_base["settings.csv"])))
 	leitor.close()
 	if clubes.is_empty():
-		return {"ok": false,
-			"erro": "clubs.csv vazio ou ilegível: " + caminho.get_file()}
+		var linhas := 0
+		var primeira := ""
+		for linha in texto_clubes.split("\n"):
+			if linha.strip_edges() != "":
+				linhas += 1
+				if primeira == "":
+					primeira = linha.strip_edges().left(60)
+		return {"ok": false, "zipsInternos": zips_internos,
+			"erro": "clubs.csv sem nenhuma linha \"ID,Nome\" válida "
+				+ "(%d linha(s), primeira: \"%s\") em %s."
+				% [linhas, primeira, caminho.get_file()]}
 	return {"ok": true, "erro": "", "settings": settings,
 		"clubes": clubes, "jogadores": jogadores,
-		"logosPorId": logos_por_id}
+		"logosPorId": logos_por_id, "zipsInternos": zips_internos}
 
 
 ## Clubes da base na ordem em que o mundo é gerado.
@@ -914,13 +1241,71 @@ static func _clubes_base_ordenados() -> Array:
 	return saida
 
 
+## Nome do pack importado a partir do nome do arquivo, com
+## fallback p/ o settings e por fim um nome genérico — nome só
+## de símbolos/dígitos de id opaco ou settings com DataPackID
+## vazio/"pro" (template) nunca gera pack sem nome (inválido).
+static func _nome_pack_importado(nome_arquivo: String,
+		settings: Dictionary) -> String:
+	var nome := nome_arquivo.get_file().get_basename() \
+		.replace("_", " ").replace("-", " ").strip_edges()
+	# colapsa espaços repetidos vindos de "__"/" - "
+	while nome.contains("  "):
+		nome = nome.replace("  ", " ")
+	if nome.to_lower() == "datapack importado":
+		return "Datapack importado"
+	if _nome_aproveitavel(nome + ".zip"):
+		return nome.left(80).strip_edges()
+	for chave in ["DataPackName", "DataPackID"]:
+		var do_settings := str(settings.get(chave, "")).strip_edges()
+		if do_settings != "" and do_settings.to_lower() \
+				not in ["pro", "default", "template"]:
+			return do_settings.replace("_", " ").replace("-", " ") \
+				.left(80).strip_edges()
+	return "Datapack importado"
+
+
 ## Importa um .zip da comunidade e salva como pack parcial
-## cosmético do usuário. Retorna {ok, id, erro,
-## clubesRenomeados, jogadoresRenomeados, logos}.
-static func importar_zip(caminho: String) -> Dictionary:
+## cosmético do usuário. Retorna {ok, id, nome, erro,
+## clubesRenomeados, jogadoresRenomeados, logos}. ZIP que só
+## contém outro ZIP (download re-zipado) é aberto um nível.
+static func importar_zip(caminho: String, nome_sugerido: String = "",
+		_profundidade: int = 0) -> Dictionary:
 	var lido := ler_zip_comunidade(caminho)
 	if not bool(lido["ok"]):
-		return {"ok": false, "id": "", "erro": str(lido["erro"]),
+		var internos: Array = lido.get("zipsInternos", [])
+		if _profundidade < 2 and not internos.is_empty():
+			var leitor := ZIPReader.new()
+			if leitor.open(caminho) == OK:
+				var entrada := str(internos[0])
+				var bytes := leitor.read_file(entrada)
+				leitor.close()
+				if _eh_zip(bytes):
+					_garantir_pastas()
+					var temp := _caminho_copia_livre(
+						_nome_copia(entrada.get_file(), "zip"))
+					var arquivo := FileAccess.open(temp, FileAccess.WRITE)
+					if arquivo != null:
+						arquivo.store_buffer(bytes)
+						arquivo.close()
+						var sugestao := nome_sugerido
+						if sugestao == "":
+							sugestao = caminho.get_file() \
+								if _nome_aproveitavel(caminho.get_file()) \
+								else entrada.get_file()
+						var r_interno := importar_zip(temp, sugestao,
+							_profundidade + 1)
+						DirAccess.remove_absolute(temp)
+						if bool(r_interno["ok"]):
+							return r_interno
+						return {"ok": false, "id": "", "nome": "",
+							"erro": "O ZIP de fora não tem clubs.csv e "
+								+ "o ZIP de dentro (" + entrada.get_file()
+								+ ") também não serviu: "
+								+ str(r_interno["erro"]),
+							"clubesRenomeados": 0,
+							"jogadoresRenomeados": 0, "logos": 0}
+		return {"ok": false, "id": "", "nome": "", "erro": str(lido["erro"]),
 			"clubesRenomeados": 0, "jogadoresRenomeados": 0, "logos": 0}
 	var settings: Dictionary = lido["settings"]
 	var clubes_csv: Array = lido["clubes"]
@@ -949,10 +1334,9 @@ static func importar_zip(caminho: String) -> Dictionary:
 	for i in mini(jogadores_csv.size(), total_jogadores_base):
 		nomes_jogadores.append(str(jogadores_csv[i]["nome"]))
 
-	var nome_arquivo := caminho.get_file().get_basename()
-	var nome_pack := nome_arquivo.replace("_", " ").replace("-", " ").strip_edges()
-	if nome_pack == "":
-		nome_pack = str(settings.get("DataPackID", "Datapack importado"))
+	var nome_pack := _nome_pack_importado(
+		nome_sugerido if nome_sugerido != "" else caminho.get_file(),
+		settings)
 	var pack := {
 		"formato": FORMATO, "versaoFormato": VERSAO_FORMATO,
 		"id": _id_unico(nome_pack), "nome": nome_pack,
@@ -966,7 +1350,9 @@ static func importar_zip(caminho: String) -> Dictionary:
 	}
 	var r := salvar(pack)
 	if not bool(r["ok"]):
-		return {"ok": false, "id": "", "erro": str(r["erro"]),
+		return {"ok": false, "id": "", "nome": nome_pack,
+			"erro": "Li o ZIP (%d clubes), mas não consegui salvar "
+				% clubes_csv.size() + "o pack: " + str(r["erro"]),
 			"clubesRenomeados": 0, "jogadoresRenomeados": 0, "logos": 0}
 	var pack_id := str(r["id"])
 
@@ -995,11 +1381,19 @@ static func importar_zip(caminho: String) -> Dictionary:
 				arquivo.close()
 				logos[str(base[i]["clubeId"])] = destino
 			leitor.close()
+	var aviso := ""
 	if not logos.is_empty():
 		var salvo := carregar(pack_id)
 		salvo["logos"] = logos
-		salvar(salvo, true)
+		var r_logos := salvar(salvo, true)
+		if not bool(r_logos["ok"]):
+			# pack já salvo sem logos continua válido; avisa em
+			# vez de fingir que os escudos entraram
+			aviso = "Pack importado, mas os logos não gravaram: " \
+				+ str(r_logos["erro"])
+			logos = {}
 	return {"ok": true, "id": pack_id, "erro": "", "nome": nome_pack,
+		"aviso": aviso,
 		"clubesRenomeados": renomeados,
 		"jogadoresRenomeados": nomes_jogadores.size(),
 		"logos": logos.size()}

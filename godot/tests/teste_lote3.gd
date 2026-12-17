@@ -19,7 +19,7 @@ func _confere(condicao: bool, mensagem: String) -> void:
 func _init() -> void:
 	var mundo := GeradorMundo.gerar_mundo()
 	var carreira := Carreiras.criar(mundo, "BRA-1", 1)
-	_confere(int(carreira["versao"]) == 8, "save v7 na criação")
+	_confere(int(carreira["versao"]) == 9, "save v9 na criação")
 	_confere(Gestao.titulares_escalados(carreira).size() == 11,
 		"escalação padrão com 11 titulares")
 	_confere(Gestao.reservas(carreira).size() == 11, "11 reservas")
@@ -172,7 +172,7 @@ func _init() -> void:
 	arquivo.close()
 	var migrada := SaveManager.carregar(2)
 	_confere(not migrada.is_empty(), "save v2 carrega")
-	_confere(int(migrada["versao"]) == 8, "migrou p/ v7")
+	_confere(int(migrada["versao"]) == 9, "migrou p/ v9")
 	_confere(Gestao.titulares_escalados(migrada).size() == 11,
 		"migração gerou escalação padrão")
 	_confere(migrada["treinos"].is_empty(), "migração com treinos vazios")

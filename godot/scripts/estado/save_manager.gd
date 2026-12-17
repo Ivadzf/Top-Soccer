@@ -4,8 +4,10 @@ extends RefCounted
 # Save em 3 slots, JSON em user://saves/. Escrita segura: grava .tmp,
 # mantém .bak da versão anterior e só então move para o definitivo.
 # Se o definitivo corromper, a leitura cai para o backup.
-# Formato v8 (Lote 7: datapack da carreira); saves v1–v7 migram
-# na leitura (carreira antiga = pack padrão).
+# Formato v9 (Lote 8A: competições/calendário multi-competição);
+# saves v1–v8 migram na leitura (carreira antiga = pack padrão;
+# v8 em curso entra já em copa/continental/supercopa nas semanas
+# restantes, temporada encerrada só na virada — ver competicoes.gd).
 
 const TOTAL_SLOTS := 3
 const PASTA := "user://saves"
@@ -109,7 +111,7 @@ static func primeiro_slot_livre() -> int:
 # JSON devolve números como float: volta os campos inteiros p/ int.
 static func _normalizar(c: Dictionary) -> void:
 	for campo in ["versao", "slot", "temporada", "semana", "orcamento",
-			"moral", "nivelTreinamento"]:
+			"moral", "nivelTreinamento", "totalSemanas"]:
 		if c.has(campo):
 			c[campo] = int(c[campo])
 	var mundo: Dictionary = c.get("mundo", {})
@@ -130,6 +132,43 @@ static func _normalizar(c: Dictionary) -> void:
 		p["rodada"] = int(p["rodada"])
 		p["golsMandante"] = int(p["golsMandante"])
 		p["golsVisitante"] = int(p["golsVisitante"])
+		for campo_partida in ["rodadaLiga", "perna", "penaltisMandante",
+				"penaltisVisitante", "agregadoMandante",
+				"agregadoVisitante", "posseMandante", "chutesMandante",
+				"chutesVisitante", "chutesGolMandante",
+				"chutesGolVisitante"]:
+			if p.has(campo_partida):
+				p[campo_partida] = int(p[campo_partida])
+	for comp in c.get("competicoes", []):
+		for campo_comp in ["temporada", "faseIndice", "premioCampeao",
+				"premioVice"]:
+			comp[campo_comp] = int(comp.get(campo_comp, 0))
+		comp["semanasFases"] = (comp.get("semanasFases", []) as Array).map(
+			func(semana: Variant) -> int: return int(semana))
+		for fase in comp.get("fases", []):
+			fase["pernas"] = int(fase.get("pernas", 1))
+			fase["semana"] = int(fase.get("semana", 0))
+			fase["semanas"] = (fase.get("semanas", []) as Array).map(
+				func(semana: Variant) -> int: return int(semana))
+		for clube_id in comp.get("seeds", {}):
+			comp["seeds"][clube_id] = int(comp["seeds"][clube_id])
+		for pais_id in comp.get("vagas", {}):
+			comp["vagas"][pais_id] = int(comp["vagas"][pais_id])
+		for confronto in comp.get("chaveamento", []):
+			for campo_conf in ["faseIndice", "chave", "agregadoA",
+					"agregadoB"]:
+				confronto[campo_conf] = int(confronto.get(campo_conf, 0))
+	var resumo_calendario: Dictionary = c.get("calendarioResumo", {})
+	for campo_resumo in ["semanaInicial", "totalSemanas", "semanaSupercopa"]:
+		if resumo_calendario.has(campo_resumo):
+			resumo_calendario[campo_resumo] = \
+				int(resumo_calendario[campo_resumo])
+	for campo_semanas in ["semanasLiga", "semanasCopa",
+			"semanasContinental"]:
+		if resumo_calendario.has(campo_semanas):
+			resumo_calendario[campo_semanas] = \
+				(resumo_calendario[campo_semanas] as Array).map(
+					func(semana: Variant) -> int: return int(semana))
 	for jogador_id in c.get("stats", {}):
 		var st: Dictionary = c["stats"][jogador_id]
 		st["jogos"] = int(st["jogos"])
@@ -239,6 +278,12 @@ static func _migrar_se_preciso(c: Dictionary) -> bool:
 		c["packId"] = Datapacks.ID_PADRAO
 	if not c.has("packNome") or str(c["packNome"]) == "":
 		c["packNome"] = "Padrão do Top Soccer"
+	# v9 (Lote 8A): competições — em curso entra já (semanas
+	# restantes remarcadas), encerrada só captura a classificação
+	if versao_arquivo < 9:
+		Competicoes.migrar(c)
+	else:
+		Competicoes.reparar(c)
 	c["versao"] = Carreiras.VERSAO_SAVE
 	if versao_arquivo < Carreiras.VERSAO_SAVE:
 		Carreiras.adicionar_evento(c, "save_migrado", {

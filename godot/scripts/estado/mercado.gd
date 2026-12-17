@@ -24,12 +24,12 @@ extends RefCounted
 #   clube); clubes da IA usam clube["orcamento"]. Ninguém compra sem
 #   dinheiro. Valores de negociação são inteiros (milhões).
 #
-# Janela: semanas 1–4 (pré-temporada) e 8–10 (meio da temporada) de 14;
-# com a temporada encerrada a janela também abre (negociar antes da
-# virada). Fora da janela o mercado é só consulta.
+# Janela: semanas 1–4 (pré-temporada) e 12–15 (meio da temporada de
+# 26 semanas do Lote 8A); com a temporada encerrada a janela também
+# abre (negociar antes da virada). Fora da janela é só consulta.
 
 const SEMANAS_JANELA_INICIAL := [1, 2, 3, 4]
-const SEMANAS_JANELA_MEIO := [8, 9, 10]
+const SEMANAS_JANELA_MEIO := [12, 13, 14, 15]
 const ELENCO_MINIMO := 16
 const ELENCO_MAXIMO := 30
 const ELENCO_MINIMO_IA := 18
@@ -53,9 +53,9 @@ static func texto_janela(carreira: Dictionary) -> String:
 	if SEMANAS_JANELA_INICIAL.has(semana):
 		return "Janela aberta até a semana 4"
 	if SEMANAS_JANELA_MEIO.has(semana):
-		return "Janela do meio da temporada aberta até a semana 10"
-	if semana < 8:
-		return "Janela fechada — reabre na semana 8 (só consulta)"
+		return "Janela do meio da temporada aberta até a semana 15"
+	if semana < 12:
+		return "Janela fechada — reabre na semana 12 (só consulta)"
 	return "Janela fechada — reabre na próxima temporada (só consulta)"
 
 

@@ -16,8 +16,14 @@ extends RefCounted
 #   snapshot de nome/clube (sobrevive a aposentadoria/transferência).
 # - coeficientes de países: começam na força do país e são
 #   recalculados a cada fim de temporada (GER médio da liga, campanha
-#   do campeão, gols e prêmios mundiais), com variação de posição.
-# - troféus/dominação/perfil do técnico derivam do histórico + eventos.
+#   do campeão NA LIGA, gols da liga, prêmios mundiais e bônus
+#   continental do Lote 8A: campeão +3, vice +1,5, semifinalista
+#   +0,75 p/ o país do clube), com variação de posição. O
+#   coeficiente define as vagas continentais (competicoes.gd).
+# - stats/prêmios/seleção contam TODAS as competições (liga, copa,
+#   continental, supercopa); tabela/artilharia da liga, só a liga.
+# - troféus/dominação/perfil do técnico derivam do histórico + eventos
+#   (campeao_liga/copa/continental/supercopa).
 
 const POSICOES_SELECAO: Array = [
 	"GL", "LD", "ZG", "ZG", "LE", "VL", "MO", "MO", "PD", "AT", "PE",
@@ -236,6 +242,9 @@ static func registrar_partida(carreira: Dictionary, partida: Dictionary,
 			st["mvps"] = int(st["mvps"]) + 1
 		Carreiras.adicionar_evento(carreira, "mvp_partida", {
 			"ligaId": str(partida["ligaId"]),
+			"competicaoId": str(partida.get("competicaoId", "")),
+			"tipo": str(partida.get("tipo", "liga")),
+			"fase": str(partida.get("fase", "")),
 			"rodada": str(partida["rodada"]),
 			"clubeId": str(melhor["clubeId"]),
 			"jogadorId": str(melhor["jogadorId"]),
@@ -556,6 +565,28 @@ static func _recalcular_coeficientes(carreira: Dictionary,
 		if not clube.is_empty():
 			bonus[str(clube["paisId"])] = \
 				float(bonus.get(str(clube["paisId"]), 0.0)) + float(par[1])
+	# bônus continental (Lote 8A): campanha dos clubes do país na
+	# continental da temporada entra no desempenho do coeficiente
+	var bonus_continental: Dictionary = {}
+	for comp in carreira.get("competicoes", []):
+		if str(comp.get("tipo", "")) != "continental":
+			continue
+		var feitos: Array = []
+		if str(comp.get("campeaoId", "")) != "":
+			feitos.append([str(comp["campeaoId"]), 3.0])
+		if str(comp.get("viceId", "")) != "":
+			feitos.append([str(comp["viceId"]), 1.5])
+		for confronto in comp.get("chaveamento", []):
+			if str(confronto.get("fase", "")) == "Semifinais" and \
+					str(confronto.get("perdedorId", "")) != "":
+				feitos.append([str(confronto["perdedorId"]), 0.75])
+		for feito in feitos:
+			var clube_feito := GeradorMundo.clube_do_mundo(
+				carreira["mundo"], str(feito[0]))
+			if not clube_feito.is_empty():
+				bonus_continental[str(clube_feito["paisId"])] = \
+					float(bonus_continental.get(
+						str(clube_feito["paisId"]), 0.0)) + float(feito[1])
 	for pais in carreira["mundo"]["paises"]:
 		var pais_id := str(pais["id"])
 		var clubes := GeradorMundo.clubes_do_pais(carreira["mundo"], pais_id)
@@ -572,6 +603,10 @@ static func _recalcular_coeficientes(carreira: Dictionary,
 		var jogos_liga := 0
 		var campeao_id := str(carreira["campeoes"].get(pais_id, ""))
 		for p in carreira["partidas"]:
+			# só liga: copa/continental não inflam o coeficiente aqui
+			# (continental entra pelo bônus explícito acima)
+			if str(p.get("tipo", "liga")) != "liga":
+				continue
 			if str(p["ligaId"]) != pais_id or int(p["golsMandante"]) < 0:
 				continue
 			jogos_liga += 1
@@ -587,7 +622,8 @@ static func _recalcular_coeficientes(carreira: Dictionary,
 		var ppg_campeao := float(pontos_campeao) / float(maxi(1, jogos_campeao))
 		var gols_por_jogo := float(gols_liga) / float(maxi(1, jogos_liga))
 		var desempenho := ger_medio + ppg_campeao * 2.0 + \
-			gols_por_jogo * 1.5 + float(bonus.get(pais_id, 0.0))
+			gols_por_jogo * 1.5 + float(bonus.get(pais_id, 0.0)) + \
+			float(bonus_continental.get(pais_id, 0.0))
 		var antigo := float(carreira["coeficientes"].get(pais_id, pais["forca"]))
 		carreira["coeficientes"][pais_id] = snappedf(
 			antigo * 0.65 + desempenho * 0.35, 0.01)
@@ -620,9 +656,35 @@ static func fechar_temporada(carreira: Dictionary) -> Dictionary:
 			"selecao": selecao,
 		}
 	_recalcular_coeficientes(carreira, mundial)
+	# snapshot das competições do Lote 8A (sobrevive à virada)
+	var competicoes_snapshot: Array = []
+	var campeoes_copa: Dictionary = {}
+	var campeoes_supercopa: Dictionary = {}
+	var campeoes_continental: Dictionary = {}
+	for comp in carreira.get("competicoes", []):
+		competicoes_snapshot.append({
+			"id": str(comp.get("id", "")), "tipo": str(comp.get("tipo", "")),
+			"nome": str(comp.get("nome", "")),
+			"paisId": str(comp.get("paisId", "")),
+			"continente": str(comp.get("continente", "")),
+			"campeaoId": str(comp.get("campeaoId", "")),
+			"viceId": str(comp.get("viceId", "")),
+		})
+		if str(comp.get("tipo", "")) == "copa":
+			campeoes_copa[str(comp["paisId"])] = str(comp.get("campeaoId", ""))
+		elif str(comp.get("tipo", "")) == "supercopa":
+			campeoes_supercopa[str(comp["paisId"])] = \
+				str(comp.get("campeaoId", ""))
+		elif str(comp.get("tipo", "")) == "continental":
+			campeoes_continental[str(comp["continente"])] = \
+				str(comp.get("campeaoId", ""))
 	var registro := {
 		"temporada": temporada,
 		"campeoes": (carreira.get("campeoes", {}) as Dictionary).duplicate(),
+		"campeoesCopa": campeoes_copa,
+		"campeoesSupercopa": campeoes_supercopa,
+		"campeoesContinental": campeoes_continental,
+		"competicoes": competicoes_snapshot,
 		"ligas": ligas,
 		"mundial": mundial,
 		"coeficientes": (carreira["coeficientes"] as Dictionary).duplicate(),
@@ -717,9 +779,34 @@ static func sala_de_trofeus(carreira: Dictionary) -> Dictionary:
 			if typeof(premio) == TYPE_DICTIONARY and \
 					str(premio.get("clubeId", "")) == meu_id:
 				premios_clube += 1
+	# troféus de copa/continental/supercopa (Lote 8A) dos eventos
+	var trofeus_competicoes: Array = []
+	var contagem_trofeus := {"copa": 0, "continental": 0, "supercopa": 0}
+	for evento in carreira.get("eventos", []):
+		var tipo_evento := str(evento.get("tipo", ""))
+		if tipo_evento not in ["campeao_copa", "campeao_continental",
+				"campeao_supercopa"]:
+			continue
+		var dados_evento: Dictionary = evento.get("dados", {})
+		if str(dados_evento.get("clubeId", "")) != meu_id:
+			continue
+		var tipo_comp := tipo_evento.trim_prefix("campeao_")
+		contagem_trofeus[tipo_comp] = int(contagem_trofeus[tipo_comp]) + 1
+		trofeus_competicoes.append({
+			"temporada": int(evento.get("temporada", 0)),
+			"tipo": tipo_comp,
+			"competicaoId": str(dados_evento.get("competicaoId", "")),
+			"nome": str(dados_evento.get("competicaoNome", "")),
+			"clubeId": meu_id,
+		})
+	var total_titulos := titulos.size() + trofeus_competicoes.size()
 	# técnico: resultados do meu clube nos eventos (todas as temporadas)
 	var tecnico := {"jogos": 0, "vitorias": 0, "empates": 0, "derrotas": 0,
-		"golsPro": 0, "golsContra": 0, "titulos": titulos.size(),
+		"golsPro": 0, "golsContra": 0, "titulos": total_titulos,
+		"titulosLiga": titulos.size(),
+		"titulosCopa": int(contagem_trofeus["copa"]),
+		"titulosContinental": int(contagem_trofeus["continental"]),
+		"titulosSupercopa": int(contagem_trofeus["supercopa"]),
 		"temporadas": carreira.get("premiosHistorico", []).size() +
 			(0 if bool(carreira.get("temporadaEncerrada", false)) else 1)}
 	for evento in carreira.get("eventos", []):
@@ -746,6 +833,12 @@ static func sala_de_trofeus(carreira: Dictionary) -> Dictionary:
 	var total_paises: int = carreira["mundo"]["paises"].size()
 	return {
 		"titulos": titulos,
+		"trofeusLiga": titulos.size(),
+		"trofeusCopa": int(contagem_trofeus["copa"]),
+		"trofeusContinental": int(contagem_trofeus["continental"]),
+		"trofeusSupercopa": int(contagem_trofeus["supercopa"]),
+		"totalTitulos": total_titulos,
+		"titulosCompeticoes": trofeus_competicoes,
 		"paisesVencidos": paises_vencidos.size(),
 		"totalPaises": total_paises,
 		"dominacaoPct": int(roundf(100.0 * float(paises_vencidos.size()) /
